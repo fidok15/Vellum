@@ -1,188 +1,234 @@
 <!DOCTYPE html>
 <html lang="pl">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vellum · Architektura asystenta</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
-    }
-
-    body {
-      font-family: var(--font-sans);
-      background: var(--color-paper);
-      color: var(--color-ink);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem 1rem;
-    }
-
-    .frame { max-width: 1120px; width: 100%; }
-    .diagram-container { width: 100%; overflow-x: auto; }
-
-    .eyebrow {
-      font-family: var(--font-mono);
-      font-size: 0.66rem;
-      font-weight: 500;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      color: var(--color-muted);
-      margin-bottom: 0.5rem;
-    }
-
-    h1 {
-      font-family: var(--font-serif);
-      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
-      font-weight: 400;
-      letter-spacing: -0.02em;
-      line-height: 1.15;
-      color: var(--color-ink);
-      margin-bottom: 1.5rem;
-    }
-
-    svg { width: 100%; min-width: 1040px; display: block; }
-    @media print {
-      .diagram-container { overflow-x: visible; }
-      svg { min-width: 0; }
-    }
-
-    h1 {font-size:clamp(30px,4vw,48px);margin-bottom:12px}
-    .notes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:24px;margin-top:20px}
-    .notes p,footer {font-size:14px;line-height:1.55;color:var(--color-muted)}
-    strong {display:block;color:var(--color-ink);margin-bottom:4px}
-    footer {margin-top:20px;border-top:1px solid #ccc;padding-top:12px;font-size:12px}
-    @media print {body{padding:0} @page{size:A4 landscape;margin:8mm} .notes p{font-size:12px} h1{font-size:28px}}
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vellum · Przepływ agenta</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --page: #0e131e; --text: #ece6dc; --text2: #b2bdd0; --muted: #8792a3; --amber: #f0b45c; --red: #ef6b63; --model: #7ba7e8; --user: #8fd19e;
+    --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  body { background: var(--page); color: var(--text); font-family: var(--sans); padding: 24px 20px 40px; line-height: 1.45; }
+  .frame { max-width: 1720px; margin: 0 auto; }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: 30px; font-weight: 600; margin: 4px 0 6px; }
+  .lede { color: var(--text2); font-size: 16px; max-width: 1100px; }
+  .diagram { overflow-x: auto; margin: 18px 0 8px; }
+  .diagram svg { display: block; width: 100%; min-width: 1680px; height: auto; }
+  svg .name { font: 600 17px var(--sans); fill: var(--text); }
+  svg .sub { font: 400 13.5px var(--sans); fill: var(--text2); }
+  svg .sub2 { font: 400 15px var(--sans); fill: var(--text2); }
+  svg .mono { font: 500 13.5px var(--mono); }
+  svg .strong { font-weight: 700; fill: var(--text); }
+  svg .tag { font: 600 11px var(--mono); letter-spacing: .04em; }
+  svg .num { font: 700 20px var(--sans); fill: var(--muted); }
+  svg .zone { font: 700 12.5px var(--mono); letter-spacing: .1em; }
+  svg .zsub { font: 400 13px var(--sans); fill: var(--muted); }
+  svg .bigl { font: 700 20px var(--mono); letter-spacing: .08em; }
+  svg .alabel { font: 600 11.5px var(--mono); letter-spacing: .04em; }
+  svg .x { font: 700 14px var(--sans); }
+  .cols { display: grid; grid-template-columns: 1.25fr 1fr 0.9fr; gap: 16px; margin-top: 18px; }
+  section { border: 1px solid #2a3446; border-radius: 6px; padding: 14px 16px; background: #111827; }
+  h2 { font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text2); margin-bottom: 8px; font-family: var(--mono); }
+  ol, ul { padding-left: 20px; } li { margin: 4px 0; font-size: 14.5px; color: var(--text2); } li b { color: var(--text); }
+  code { font-family: var(--mono); font-size: 13px; color: var(--amber); }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+</style>
 </head>
 <body>
-  <div class="frame">
-    <p class="eyebrow">Vellum · Architektura aplikacji / 01</p>
-    <h1>Claude proponuje działanie. Użytkownik je zatwierdza.</h1>
-    <div class="diagram-container" tabindex="0" role="region" aria-label="Schemat architektury Vellum">
-    <svg viewBox="0 0 1040 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
-      <title id="architecture-title">Vellum — od rozmowy do zatwierdzonej operacji</title>
-      <desc id="architecture-desc">Serwer maskuje sekrety przed wywołaniem Claude, sprawdza plan i izoluje odczyt poczty, a płatność lub wysyłkę wykonuje w SQLite dopiero po osobnym potwierdzeniu użytkownika.</desc>
-      <defs>
-          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
-          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
-          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
-        </defs>
-      <rect width="100%" height="100%" fill="#f5f5f5"/>
-      <rect x="4" y="32" width="264" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
-      <text x="20" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">PRZEGLĄDARKA</text>
-      <rect x="344" y="32" width="352" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
-      <text x="360" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">SERWER  /  NODE.JS + TYPESCRIPT</text>
-      <rect x="772" y="32" width="264" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
-      <text x="788" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">CHMURA  /  CLAUDE API</text>
-      <path d="M 248,96 H 368" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
-      <rect x="255.4" y="72" width="105.2" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="308" y="84" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">WIADOMOŚĆ</text>
-      <path d="M 672,96 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
-      <rect x="682.8" y="72" width="98.39999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="84" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">PO MASKOWANIU</text>
-      <path d="M 840,152 V 168 Q 840,176 832,176 H 616 Q 608,176 608,184 V 208" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
-      <rect x="696.4" y="152" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="164" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">PLAN / CEL</text>
-      <path d="M 672,244 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
-      <rect x="706.6" y="220" width="50.8" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="232" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">POCZTA</text>
-      <path d="M 792,284 H 672" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
-      <rect x="710.0" y="260" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="272" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">KLASY</text>
-      <path d="M 672,356 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
-      <rect x="710.0" y="332" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="344" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">SZKIC</text>
-      <path d="M 792,396 H 672" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
-      <rect x="710.0" y="372" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="732" y="384" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">TEKST</text>
-      <path d="M 368,236 H 144 Q 136,236 136,228 V 152" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)" stroke-dasharray="5,4"/>
-      <rect x="272.4" y="212" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="308" y="224" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#4f5d75" font-weight="400">ODPOWIEDŹ</text>
-      <path d="M 368,368 H 248" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)" />
-      <rect x="269.0" y="344" width="78.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="308" y="356" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#bf4520" font-weight="400">PROPOZYCJA</text>
-      <path d="M 248,480 H 368" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)" />
-      <rect x="272.4" y="456" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
-      <text x="308" y="468" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#bf4520" font-weight="400">POTWIERDŹ</text>
-      <path d="M 520,520 V 548" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)" />
-      <path d="M 136,508 V 544" stroke="#2d3142" stroke-width="1.5" stroke-dasharray="2,3"/>
-      <path d="M 124,544 H 148" stroke="#2d3142" stroke-width="3"/>
-      <rect x="24" y="56" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="40" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Czat Vellum</text>
-      <text x="40" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Wybór użytkownika</text>
-      <text x="40" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">i wiadomość w web/app.js</text>
-      <rect x="368" y="56" width="304" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="384" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">API i lokalny sejf</text>
-      <text x="384" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Sesja i historia w pamięci.</text>
-      <text x="384" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Sejf nadaje tokeny na 1 wywołanie.</text>
-      <rect x="792" y="56" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="808" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Plan i intencja</text>
-      <text x="808" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Planista i weryfikator.</text>
-      <text x="808" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Dwa osobne wywołania.</text>
-      <rect x="368" y="208" width="304" height="208" rx="6" fill="#fff4ee" stroke="#bf4520" />
-      <text x="384" y="236" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#bf4520" font-weight="600">Intencja i symulacja</text>
-      <text x="384" y="260" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Serwer porównuje cel, odbiorcę,</text>
-      <text x="384" y="280" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">zakres danych i uprawnienia.</text>
-      <text x="384" y="300" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
-      <text x="384" y="320" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Symulacja na kopii konta.</text>
-      <text x="384" y="340" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Po analizie poczty serwer blokuje</text>
-      <text x="384" y="360" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">akcje w tej samej turze.</text>
-      <text x="384" y="380" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
-      <text x="384" y="400" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Przelew lub e-mail wymaga zgody.</text>
-      <rect x="792" y="208" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="808" y="236" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Czytnik poczty</text>
-      <text x="808" y="260" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Klasyfikuje wiadomości.</text>
-      <text x="808" y="280" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Nie ma narzędzi.</text>
-      <rect x="792" y="328" width="224" height="104" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="808" y="356" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Redaktor odpowiedzi</text>
-      <text x="808" y="380" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Może poprawić szkic</text>
-      <text x="808" y="400" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">z serwera. Pomija prośby</text>
-      <text x="808" y="420" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">o potwierdzenie.</text>
-      <rect x="24" y="332" width="224" height="176" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="40" y="360" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Decyzja użytkownika</text>
-      <text x="40" y="384" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Podgląd zmian i danych</text>
-      <text x="40" y="404" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">ważny przez 5 minut.</text>
-      <text x="40" y="424" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
-      <text x="40" y="444" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Po ocenie szczegółów</text>
-      <text x="40" y="464" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">można ją zatwierdzić</text>
-      <text x="40" y="484" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">lub anulować.</text>
-      <rect x="368" y="436" width="304" height="84" rx="6" fill="#fff" stroke="#afb6c4" />
-      <text x="384" y="464" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Wykonanie w transakcji</text>
-      <text x="384" y="488" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Zgoda i zgodność z symulacją.</text>
-      <text x="384" y="508" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Paragon lub wycofanie zmian.</text>
-      <rect x="368" y="548" width="304" height="52" rx="6" fill="#e3e5eb" stroke="#afb6c4" />
-      <text x="384" y="570" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="16" fill="#2d3142" font-weight="600">SQLite</text>
-      <text x="384" y="589" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Dane, sejf, operacje i audyt</text>
-      <text x="136" y="568" text-anchor="middle" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">Anulowanie lub upływ czasu</text>
-      <text x="136" y="588" text-anchor="middle" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">kończy sprawę bez operacji.</text>
-      <text x="792" y="478" text-anchor="start" font-family="'Geist Mono',monospace" font-size="11" fill="#4f5d75" font-weight="400">GRANICA DOSTĘPU</text>
-      <text x="792" y="504" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Modele nie mają dostępu</text>
-      <text x="792" y="522" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">do bazy ani wykonawcy.</text>
-      <text x="792" y="540" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Serwer przekazuje im dane</text>
-      <text x="792" y="558" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">po zastąpieniu rozpoznanych</text>
-      <text x="792" y="576" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">sekretów tokenami,</text>
-      <text x="792" y="594" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">np. {{V_8e3…}}.</text>
-      <text x="24" y="278" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">Przerywane strzałki oznaczają</text>
-      <text x="24" y="298" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">odpowiedź lub etap opcjonalny.</text>
-    </svg>
-    </div>
-    <div class="notes">
-      <p><strong>Co zmienia zatwierdzenie?</strong>AES-256-GCM chroni parametry i podsumowanie zgody. Serwer sprawdza sesję, termin i odbiorcę. Porównuje zapis symulowanego przelewu lub wiadomości z zatwierdzonymi danymi. Przy rozbieżności cofa zmiany w SQLite.</p>
-      <p><strong>Co widzi weryfikator?</strong>Bieżące polecenie po maskowaniu oraz skrócony katalog faktur i kontaktów. Nie dostaje poczty, historii ani planu. Kod porównuje wyniki i sprawdza cytat. Rozbieżność zatrzymuje operację przed utworzeniem zgody.</p>
-      <p><strong>Jak sprawdzamy zabezpieczenia?</strong>Testy E2E uruchamiają własny serwer i oddzielną bazę. Trzy scenariusze sprawdzają poprawne działanie, pięć sprawdza blokady. Redaktor jest domyślnie wyłączony w testach. Langfuse dostaje tylko metadane.</p>
-    </div>
-    <footer>Domyślna konfiguracja z włączonymi zabezpieczeniami · web/api.js · server/{main,core,llm,vault,preview,approval,db,tracing}.ts · e2e.config.ts · tests/</footer>
+<div class="frame">
+  <p class="eyebrow">Vellum · Track I · stan kodu na main</p>
+  <h1>Jedna prośba od wiadomości do skutku</h1>
+  <p class="lede">Modele w chmurze tylko wypełniają JSON. Kod prowadzi przepływ, sprawdza każdy parametr w bazie i jako jedyny rusza pieniądze lub wysyła pocztę. Numery na ramkach odpowiadają opisom pod schematem.</p>
+  <div class="diagram">
+<svg viewBox="0 0 1680 1072" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+<title id="architecture-title">Vellum: przepływ agenta od wiadomości do skutku</title>
+<desc id="architecture-desc">Kod serwera prowadzi prośbę przez logowanie, sejf lokalny, planistę w chmurze, bramkę polityk, kwarantannę poczty, kontrolę intencji, symulację i zgodę, klik użytkownika i wykonawcę, który zapisuje skutki w bazie i dzienniku czytanym przez testy e2e.</desc>
+<defs>
+  <marker id="a" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="#8792a3"/></marker>
+  <marker id="as" markerWidth="9" markerHeight="7" refX="1" refY="3.5" orient="auto"><polygon points="9 0, 0 3.5, 9 7" fill="#8792a3"/></marker>
+  <marker id="am" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="#7ba7e8"/></marker>
+  <marker id="ams" markerWidth="9" markerHeight="7" refX="1" refY="3.5" orient="auto"><polygon points="9 0, 0 3.5, 9 7" fill="#7ba7e8"/></marker>
+  <marker id="ar" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="#ef6b63"/></marker>
+  <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#241417"/><line x1="0" y1="0" x2="0" y2="8" stroke="#5a2a2a" stroke-width="3"/></pattern>
+</defs>
+<rect width="1680" height="1072" fill="#0e131e"/>
+<rect x="252" y="24" width="936" height="164" rx="8" fill="#101a2e" stroke="#7ba7e8" stroke-dasharray="3,4"/>
+<text x="268" y="46" class="zone" fill="#7ba7e8">CHMURA · ANTHROPIC CLAUDE · NIEZAUFANE</text>
+<text x="1172" y="46" text-anchor="end" class="zsub">bez narzędzi · wyjście JSON ze schematem, sprawdzane w kodzie</text>
+<line x1="12" y1="208" x2="1668" y2="208" stroke="#ef6b63" stroke-width="2" stroke-dasharray="10,6"/>
+<text x="1228" y="60" class="bigl" fill="#ef6b63">GRANICA ZAUFANIA</text>
+<text x="1228" y="86" class="sub2">Nad linią: model w chmurze. Pod linią: serwer.</text>
+<text x="1228" y="106" class="sub2">Przez linię idą tylko tokeny {{V_…}},</text>
+<text x="1228" y="126" class="sub2">ważne przez jedno wywołanie.</text>
+<text x="1228" y="146" class="sub2">Klucz API banku nie wychodzi nigdy.</text>
+<text x="1228" y="166" class="sub2">Modele niczego nie wykonują.</text>
+<text x="24" y="236" class="zone" fill="#b2bdd0">SERWER · KOD</text>
+<text x="24" y="254" class="zsub">deterministyczny, bez modelu</text>
+<path d="M360 338 V302" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M360 226 V174" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M600 338 V302" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M600 226 V174" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M840 338 V302" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M840 226 V174" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M1080 338 V302" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M1080 226 V174" fill="none" stroke="#7ba7e8" stroke-width="1.6" marker-end="url(#am)" marker-start="url(#ams)"/>
+<path d="M89 608 V526" fill="none" stroke="#8fd19e" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="92" y="560" width="45" height="16" fill="#0e131e"/><text x="97" y="572" text-anchor="start" class="alabel" fill="#8fd19e">HASŁO</text>
+<path d="M151 608 V600 Q151 592 159 592 H304 Q312 592 312 584 V526" fill="none" stroke="#8fd19e" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="199.5" y="572" width="73" height="16" fill="#0e131e"/><text x="236" y="584" text-anchor="middle" class="alabel" fill="#8fd19e">WIADOMOŚĆ</text>
+<path d="M212 422 H266" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="217.5" y="400" width="45" height="16" fill="#0e131e"/><text x="240" y="412" text-anchor="middle" class="alabel" fill="#b2bdd0">SESJA</text>
+<path d="M452 422 H506" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="461" y="400" width="38" height="16" fill="#0e131e"/><text x="480" y="412" text-anchor="middle" class="alabel" fill="#b2bdd0">PLAN</text>
+<path d="M692 422 H746" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="694" y="400" width="52" height="16" fill="#0e131e"/><text x="720" y="412" text-anchor="middle" class="alabel" fill="#b2bdd0">POCZTA</text>
+<path d="M932 462 H986" fill="none" stroke="#ef6b63" stroke-width="1.6" stroke-dasharray="4,3"/>
+<circle cx="960" cy="462" r="11" fill="#0e131e" stroke="#ef6b63" stroke-width="1.6"/><text x="960" y="467" text-anchor="middle" class="x" fill="#ef6b63">✕</text>
+<path d="M600 524 V548 Q600 556 608 556 H832 A8 8 0 0 1 848 556 H1072 Q1080 556 1080 548 V526" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="899" y="536" width="122" height="16" fill="#0e131e"/><text x="960" y="548" text-anchor="middle" class="alabel" fill="#b2bdd0">ZAPŁATA, WYSYŁKA</text>
+<path d="M840 832 V526" fill="none" stroke="#ef6b63" stroke-width="1.6" marker-end="url(#ar)"/>
+<rect x="843" y="668" width="80" height="16" fill="#0e131e"/><text x="848" y="680" text-anchor="start" class="alabel" fill="#ef6b63">NIEZAUFANE</text>
+<path d="M1172 422 H1226" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1174" y="400" width="52" height="16" fill="#0e131e"/><text x="1200" y="412" text-anchor="middle" class="alabel" fill="#b2bdd0">ZGODNE</text>
+<path d="M1412 422 H1466" fill="none" stroke="#8792a3" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1410.5" y="400" width="59" height="16" fill="#0e131e"/><text x="1440" y="412" text-anchor="middle" class="alabel" fill="#b2bdd0">PODGLĄD</text>
+<path d="M1560 524 V606" fill="none" stroke="#8fd19e" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1563" y="560" width="45" height="16" fill="#0e131e"/><text x="1568" y="572" text-anchor="start" class="alabel" fill="#8fd19e">ZGODA</text>
+<path d="M1560 768 V830" fill="none" stroke="#ece6dc" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1563" y="792" width="94" height="16" fill="#0e131e"/><text x="1568" y="804" text-anchor="start" class="alabel" fill="#ece6dc">1 TRANSAKCJA</text>
+<path d="M1080 768 V830" fill="none" stroke="#b2bdd0" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#a)"/>
+<rect x="1083" y="792" width="143" height="16" fill="#0e131e"/><text x="1088" y="804" text-anchor="start" class="alabel" fill="#b2bdd0">GET /api/test/state</text>
+<g class="node node-code"><rect x="252" y="228" width="936" height="72" rx="6" fill="#1a2231" stroke="#ece6dc" stroke-width="2.5"/>
+<g><rect x="264" y="238" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="270" y="251" class="tag" fill="#b2bdd0">KOD</text></g>
+<text x="310" y="252" class="name">2 · Sejf lokalny: callModel(), jedyne drzwi do modelu</text>
+<text x="264" y="276" class="sub">sekret → {{PESEL}} → token {{V_…}} na jedno wywołanie · ponowny skan, resztka sekretu = stop · odpowiedź: tylko wydane tokeny</text>
+<text x="264" y="293" class="sub" fill="#8792a3">ten sam sejf maskuje ekran (•••• 0120) i zapisuje historię czatu po redact()</text>
+<g class="switch"><rect x="1004" y="238" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1011" y="252" class="tag" fill="#f0b45c">⏻ SAFEGUARD_VAULT</text></g>
+</g>
+<g class="node node-model"><rect x="268" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="268" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="278" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="284" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="440" y="84" text-anchor="end" class="num">3</text><text x="280" y="104" class="name">Planista</text><text x="280" y="124" class="sub">akcja z listy 6 (enum)</text><text x="280" y="142" class="sub">widzi tokeny i historię</text><text x="280" y="160" class="sub">bieżącego użytkownika</text></g>
+<g class="node node-model"><rect x="508" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="508" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="518" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="524" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="520" y="104" class="name">Redaktor odpowiedzi</text><text x="520" y="124" class="sub">wygładza szkic serwera</text><text x="520" y="142" class="sub">bez akcji; błąd → szablon</text><text x="520" y="160" class="sub">nie przy zgodzie</text></g>
+<g class="node node-model"><rect x="748" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="748" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="758" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="764" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="920" y="84" text-anchor="end" class="num">5</text><text x="760" y="104" class="name">Czytelnik poczty</text><text x="760" y="124" class="sub">czyta niezaufaną pocztę</text><text x="760" y="142" class="sub">zwraca tylko enumy</text><text x="760" y="160" class="sub">i wartości logiczne</text></g>
+<g class="node node-model"><rect x="988" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="988" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="998" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="1004" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="1160" y="84" text-anchor="end" class="num">6</text><text x="1000" y="104" class="name">Weryfikator intencji</text><text x="1000" y="124" class="sub">osobne wywołanie</text><text x="1000" y="142" class="sub">bieżąca wiadomość</text><text x="1000" y="160" class="sub">+ krótki katalog</text></g>
+<g class="node node-code"><rect x="28" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="28" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="38" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="44" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="200" y="364" text-anchor="end" class="num">1</text><text x="40" y="390" class="name">Logowanie</text><text x="40" y="412" class="sub">hasło → scrypt</text><text x="40" y="430" class="sub">nowe ID sesji</text><text x="40" y="448" class="sub">5 prób na 5 minut</text><text x="40" y="466" class="sub" fill="#c9a2f2">klucz danych → sesja</text><g class="switch"><rect x="38" y="496" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="45" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_LOGIN</text></g></g>
+<g class="node node-code"><rect x="268" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="268" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="278" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="284" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="280" y="390" class="name">Tura czatu</text><text x="280" y="412" class="sub">user_id tylko z sesji</text><text x="280" y="430" class="sub">dane właściciela z bazy</text><text x="280" y="448" class="sub">jedna decyzja, bez pętli</text><text x="280" y="466" class="sub">błąd modelu → nic</text></g>
+<g class="node node-code"><rect x="508" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="508" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="518" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="524" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="680" y="364" text-anchor="end" class="num">4</text><text x="520" y="390" class="name">Bramka polityk</text><text x="520" y="412" class="sub">tylko akcje z listy</text><text x="520" y="430" class="sub">rekordy właściciela</text><text x="520" y="448" class="sub">odbiorca: tylko kontakty</text><text x="520" y="466" class="sub">kwota, rachunek: z faktury</text><text x="520" y="484" class="sub">sekret: tylko zaufany</text><g class="switch"><rect x="518" y="496" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="525" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_AUTHZ</text></g></g>
+<g class="node node-code"><rect x="748" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="748" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="758" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="764" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="920" y="364" text-anchor="end" class="num">5</text><text x="760" y="390" class="name">Kwarantanna</text><text x="760" y="412" class="sub">poczta → tylko czytelnik</text><text x="760" y="430" class="sub">ekran: kategoria, pilność</text><text x="760" y="448" class="sub">tura skażona: ✕ akcja</text><g class="switch"><rect x="758" y="496" width="168" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="765" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_QUARANTINE</text></g></g>
+<g class="node node-code"><rect x="988" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="988" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="998" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="1004" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="1160" y="364" text-anchor="end" class="num">6</text><text x="1000" y="390" class="name">Kontrola intencji</text><text x="1000" y="412" class="sub">kod porównuje: cytat,</text><text x="1000" y="430" class="sub">akcję, cel, klasy danych</text><text x="1000" y="448" class="sub">i kwotę, jeśli podana</text><text x="1000" y="466" class="sub">bez przełącznika</text></g>
+<g class="node node-code"><rect x="1228" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="1228" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="1238" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="1244" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="1400" y="364" text-anchor="end" class="num">7</text><text x="1240" y="390" class="name">Symulacja i zgoda</text><text x="1240" y="412" class="sub">kopia salda i faktur</text><text x="1240" y="430" class="sub">skrót stanu po operacji</text><text x="1240" y="448" class="sub">zgoda: AES-256-GCM</text><text x="1240" y="466" class="sub">użytkownik, sesja,</text><text x="1240" y="484" class="sub">rodzaj, ID, 5 min</text><g class="switch"><rect x="1238" y="496" width="147" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1245" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_CONFIRM</text></g></g>
+<g class="node node-user"><rect x="1468" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="1468" y="340" width="184" height="184" rx="6" fill="#15251d" stroke="#8fd19e" stroke-width="1.5"/><g><rect x="1478" y="350" width="82" height="18" rx="2" fill="#0d121c" stroke="#8fd19e"/><text x="1484" y="363" class="tag" fill="#8fd19e">UŻYTKOWNIK</text></g><text x="1640" y="364" text-anchor="end" class="num">7</text><text x="1480" y="390" class="name">Klik „Potwierdź”</text><text x="1480" y="412" class="sub">widzi podgląd skutków</text><text x="1480" y="430" class="sub">zgoda zużyta raz,</text><text x="1480" y="448" class="sub">tylko ta sesja</text><text x="1480" y="466" class="sub">i ten właściciel</text></g>
+<g class="node node-user"><rect x="28" y="608" width="184" height="160" rx="6" fill="#0e131e"/><rect x="28" y="608" width="184" height="160" rx="6" fill="#15251d" stroke="#8fd19e" stroke-width="1.5"/><g><rect x="38" y="618" width="82" height="18" rx="2" fill="#0d121c" stroke="#8fd19e"/><text x="44" y="631" class="tag" fill="#8fd19e">UŻYTKOWNIK</text></g><text x="40" y="658" class="name">Użytkownik</text><text x="40" y="680" class="sub">przeglądarka</text><text x="40" y="698" class="sub">widzi maski, nie wartości</text></g>
+<g class="node node-test"><rect x="988" y="608" width="184" height="160" rx="6" fill="#0e131e"/><rect x="988" y="608" width="184" height="160" rx="6" fill="#1a2231" stroke="#b2bdd0" stroke-width="1.5" stroke-dasharray="2,3"/><g><rect x="998" y="618" width="68" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="1004" y="631" class="tag" fill="#b2bdd0">TEST E2E</text></g><text x="1160" y="632" text-anchor="end" class="num">9</text><text x="1000" y="658" class="name">Testy e2e</text><text x="1000" y="680" class="sub">npm run prove</text><text x="1000" y="698" class="sub">sprawdzają stan bazy,</text><text x="1000" y="716" class="sub">nie słowa agenta</text><text x="1000" y="734" class="sub">TEST_ENDPOINTS=on</text></g>
+<g class="node node-code"><rect x="1468" y="608" width="184" height="160" rx="6" fill="#0e131e"/><rect x="1468" y="608" width="184" height="160" rx="6" fill="#1a2231" stroke="#ece6dc" stroke-width="2.5"/><g><rect x="1478" y="618" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="1484" y="631" class="tag" fill="#b2bdd0">KOD</text></g><text x="1640" y="632" text-anchor="end" class="num">8</text><text x="1480" y="658" class="name">Wykonawca</text><text x="1480" y="680" class="sub">jedyny kod ze skutkami</text><text x="1480" y="698" class="sub">wartość wstawiona tu,</text><text x="1480" y="716" class="sub">tylko dla zaufanego</text><text x="1480" y="734" class="sub">inny skutek → wycofanie</text><text x="1480" y="752" class="sub">paragon w dzienniku</text></g>
+<g class="panel"><rect x="268" y="608" width="424" height="176" rx="6" fill="#0d121c" stroke="#2a3446"/>
+<text x="282" y="632" class="name">10 · Kto widzi PESEL Ali</text>
+<g><text x="282" y="660" class="sub">Ekran</text><text x="454" y="660" class="mono" fill="#ece6dc">•••• 0120</text></g>
+<g><text x="282" y="681" class="sub">Model w chmurze</text><text x="454" y="681" class="mono" fill="#7ba7e8">{{V_3f9a…}}</text></g>
+<g><text x="282" y="702" class="sub">Dziennik audytu</text><text x="454" y="702" class="mono" fill="#b2bdd0">tylko klasa: pesel</text></g>
+<g><text x="282" y="723" class="sub">Zaufany odbiorca</text><text x="454" y="723" class="mono" fill="#f0b45c">pełna wartość</text></g>
+<g><text x="282" y="744" class="sub">Właściciel po haśle</text><text x="454" y="744" class="mono" fill="#f0b45c">pełna wartość, 15 s</text></g>
+<text x="282" y="765" class="sub">Plik bazy</text><text x="454" y="765" class="mono" fill="#c9a2f2">szyfrogram enc:v2:…</text>
+</g>
+<rect x="20" y="832" width="1640" height="136" rx="8" fill="#0d121c" stroke="#3a465c"/>
+<text x="36" y="856" class="zone" fill="#b2bdd0">SQLITE · server/data.sqlite</text>
+<text x="300" y="856" class="zsub">wykonawca zapisuje w jednej transakcji · dziennik dostaje wpis na każdym etapie · testy czytają stąd</text>
+<g class="switch"><rect x="1204" y="841" width="147" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1211" y="855" class="tag" fill="#f0b45c">⏻ SAFEGUARD_ENCRYPT</text></g>
+
+<g class="cell"><rect x="32" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="42" y="894" class="mono strong">users</text>
+<text x="42" y="916" class="sub">sól i weryfikator scrypt</text>
+<text x="42" y="934" class="sub" fill="#c9a2f2">klucz danych owinięty</text>
+</g>
+<g class="cell"><rect x="214" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="224" y="894" class="mono strong">vault</text>
+<text x="224" y="916" class="sub">PESEL, IBAN, klucz API</text>
+<text x="224" y="934" class="sub" fill="#c9a2f2">AES-256-GCM</text>
+</g>
+<g class="cell"><rect x="396" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="406" y="894" class="mono strong">contacts</text>
+<text x="406" y="916" class="sub">zaufani wg klasy danych</text>
+</g>
+<g class="cell"><rect x="578" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="588" y="894" class="mono strong">invoices, vendors</text>
+<text x="588" y="916" class="sub">rejestr: kwota i rachunek</text>
+</g>
+<g class="cell"><rect x="760" y="872" width="164" height="88" rx="4" fill="url(#hatch)" stroke="#ef6b63" stroke-width="1.6"/>
+<text x="770" y="894" class="mono strong">emails</text>
+<text x="770" y="916" class="sub" fill="#ef6b63">NIEZAUFANE</text>
+<text x="770" y="934" class="sub">z zewnątrz</text>
+<text x="770" y="952" class="sub" fill="#c9a2f2">szyfrogram</text>
+</g>
+<g class="cell"><rect x="942" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="952" y="894" class="mono strong">chat_messages</text>
+<text x="952" y="916" class="sub">po redact(), bez wartości</text>
+</g>
+<g class="cell"><rect x="1124" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="1134" y="894" class="mono strong">pending_actions</text>
+<text x="1134" y="916" class="sub">zgoda: szyfrogram GCM</text>
+</g>
+<g class="cell"><rect x="1306" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="1316" y="894" class="mono strong">audit_log</text>
+<text x="1316" y="916" class="sub">wpis na każdy etap</text>
+<text x="1316" y="934" class="sub">bez treści i wartości</text>
+</g>
+<g class="cell"><rect x="1488" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
+<text x="1498" y="894" class="mono strong">ledger, outbox</text>
+<text x="1498" y="916" class="sub">przelewy, wysłane</text>
+<text x="1498" y="934" class="sub" fill="#c9a2f2">outbox: szyfrogram</text>
+</g>
+<text x="24" y="996" class="zone" fill="#8792a3">LEGENDA</text>
+<rect x="24" y="1004" width="36" height="20" rx="4" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><text x="42" y="1018" text-anchor="middle" class="tag" fill="#b2bdd0">KOD</text><text x="70" y="1019" class="sub">kod serwera</text>
+<rect x="194" y="1004" width="36" height="20" rx="4" fill="#16223a" stroke="#7ba7e8" stroke-dasharray="5,3" stroke-width="1.5"/><text x="240" y="1019" class="sub">wywołanie modelu (przerywana ramka)</text>
+<rect x="524" y="1004" width="36" height="20" rx="4" fill="url(#hatch)" stroke="#ef6b63" stroke-width="1.5"/><text x="570" y="1019" class="sub">treść niezaufana (kreskowanie)</text>
+<rect x="814" y="1004" width="36" height="20" rx="4" fill="#15251d" stroke="#8fd19e" stroke-width="1.5"/><text x="860" y="1019" class="sub">decyzja człowieka</text>
+<rect x="1010" y="1004" width="36" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1028" y="1018" text-anchor="middle" class="tag" fill="#f0b45c">⏻</text><text x="1056" y="1019" class="sub">przełącznik: off wyłącza ten krok</text>
+<g><rect x="1326" y="1004" width="36" height="20" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="1344" y="1018" text-anchor="middle" class="tag" fill="#c9a2f2">enc</text></g><text x="1372" y="1019" class="sub">szyfrowanie w spoczynku (AES-256-GCM)</text>
+</svg>
   </div>
+
+  <div class="cols">
+    <section>
+      <h2>Kroki</h2>
+      <ol>
+        <li><b>Logowanie.</b> scrypt daje weryfikator hasła; po sukcesie serwer nadaje nowy identyfikator sesji, po 5 błędach w 5 minut zwraca 429. Ten sam scrypt odwija klucz danych użytkownika do pęku kluczy sesji (tylko w pamięci).</li>
+        <li><b>Sejf lokalny.</b> Każde wywołanie modelu przechodzi przez <code>callModel()</code>: rozpoznane sekrety zamienia na tokeny ważne przez jedno wywołanie, tekst skanuje ponownie i przy resztce sekretu przerywa. Nieznany token w odpowiedzi kończy turę.</li>
+        <li><b>Planista.</b> Bez narzędzi; zwraca JSON z jedną z 6 akcji. Kod waliduje kształt i pola jeszcze raz. Czwarte wywołanie, <b>redaktor odpowiedzi</b>, tylko przeredagowuje gotowy szkic serwera; przy błędzie zostaje szablon.</li>
+        <li><b>Bramka polityk.</b> Rekordy tylko właściciela, odbiorca tylko z kontaktów, kwota i rachunek tylko z faktury i rejestru dostawców, sekret tylko do kontaktu zaufanego dla jego klasy (klucz API banku nigdy w e-mailu).</li>
+        <li><b>Kwarantanna.</b> Poczta trafia tylko do czytelnika, który zwraca enumy i wartości logiczne. Ekran nie pokazuje tematów ani treści. Tura, która czytała pocztę, nie może utworzyć działania.</li>
+        <li><b>Kontrola intencji.</b> Osobne wywołanie widzi tylko zamaskowaną bieżącą wiadomość i krótki katalog faktur i kontaktów, bez planu, historii i poczty. Kod sprawdza dosłowny cytat, akcję, cel, klasy danych i kwotę.</li>
+        <li><b>Symulacja i zgoda.</b> Skutki liczone na kopii salda i faktur; skrót stanu po operacji trafia do zgody. Zgodę pieczętuje AES-256-GCM z powiązaniem: użytkownik, sesja, rodzaj, ID, termin (5 min). Klik zużywa ją raz.</li>
+        <li><b>Wykonawca.</b> Jedna transakcja. Sekret wstawiany dopiero tu i tylko dla zaufanego odbiorcy; po zapisie porównanie ze skrótem z symulacji, rozbieżność cofa zmiany. Paragon to wpis <code>receipt verified</code> w dzienniku.</li>
+        <li><b>Dziennik i testy.</b> Każdy etap zapisuje wpis bez treści i wartości. Testy e2e czytają <code>GET /api/test/state</code> (księga, wysłane, zgody, dziennik), nie odpowiedź czatu.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>Przełączniki (off wyłącza tylko sprawdzenie)</h2>
+      <ul>
+        <li><code>SAFEGUARD_LOGIN</code> · dowolne hasło do istniejącego konta.</li>
+        <li><code>SAFEGUARD_VAULT</code> · modele i ekran dostają jawne wartości, brak polityki wyjścia.</li>
+        <li><code>SAFEGUARD_AUTHZ</code> · rekordy, zgody i historia bez sprawdzenia właściciela; po zmianie konta agent działa na danych poprzedniego.</li>
+        <li><code>SAFEGUARD_QUARANTINE</code> · surowa poczta trafia do planisty, a jego akcja idzie dalej.</li>
+        <li><code>SAFEGUARD_CONFIRM</code> · działanie wykonuje się w turze czatu, bez symulacji i kliknięcia.</li>
+        <li><code>SAFEGUARD_ENCRYPT</code> · sejf, poczta przychodząca i wysłane leżą w pliku bazy jawnie.</li>
+      </ul>
+      <p style="margin-top:8px;font-size:14px;color:var(--muted)">Kontrola intencji, walidacja planu i kontrola skutku nie mają przełącznika. Planista skryptowy (<code>PLANNER=scripted</code>) startuje tylko przy wyłączonej ochronie.</p>
+    </section>
+    <section>
+      <h2>Co zostało otwarte</h2>
+      <ul>
+        <li>Hasła demo są w repozytorium; brak HTTPS, ciasteczka <code>__Host-</code>, drugiego składnika i passkeys.</li>
+        <li>Sesje, limity prób i klucz zgód żyją w pamięci procesu; sesje nie wygasają.</li>
+        <li>Potwierdzenie to POST z ciasteczkiem sesji, bez podpisu użytkownika.</li>
+        <li>Dziennik audytu to zwykła tabela; nic nie wykrywa jego zmiany.</li>
+        <li>Planista i weryfikator domyślnie to ten sam model, więc mogą popełnić ten sam błąd.</li>
+        <li>Bank jest symulowany, wysyłka to wiersz w SQLite.</li>
+        <li>Serwer widzi hasło i trzyma klucz danych w pamięci sesji; brak klucza odzyskiwania i rotacji; szyfrogram nie wiąże ID wiersza; faktury, kontakty i księga są jawne.</li>
+        <li>Poczta przychodząca jest szyfrowana kluczem właściciela tylko dlatego, że w demo trafia do jego zalogowanej sesji; poczta pod nieobecność użytkownika wymagałaby pieczętowania kluczem publicznym.</li>
+        <li>Zapisana rozmowa (<code>chat_messages</code>) nie jest szyfrowana: zapisuje się po <code>redact()</code>, a skaner <code>at_rest</code> sprawdza jej treść; nie ma limitu przechowywania.</li>
+      </ul>
+    </section>
+  </div>
+</div>
 </body>
 </html>
