@@ -164,6 +164,13 @@ function showConversations(list) {
   }));
   sync();
 }
+$('conversations-toggle').addEventListener('click', () => {
+  const closed = $('conversations').classList.toggle('closed');
+  $('conversations-body').hidden = closed;
+  $('conversations-toggle').setAttribute('aria-expanded', String(!closed));
+});
+if (innerWidth < 1400) $('conversations-toggle').click(); // a narrow window starts with the panel folded, so it never covers the chat
+
 $('new-conversation').addEventListener('click', () => {
   conversation = Math.max(0, ...conversations.map((c) => c.id)) + 1;
   $('messages').replaceChildren();
@@ -217,20 +224,30 @@ function messageRow(who, stamp, subject, body, dataset) {
     el('p', { className: 'row-body', textContent: body }));
 }
 
-/** Oczko: pełne dane trafiają na stronę dopiero po kliknięciu właściciela. swaps: [element, maska, pełna wartość]. */
+const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = EYE.replace('</svg>', '<path d="M4 4l16 16"/></svg>');
+/** Oczko: pełne dane widać dopiero po kliknięciu właściciela. swaps: [element, maska, pełna wartość]. */
 function eye(row, swaps) {
+  for (const [node, masked] of swaps) node.textContent = masked;
   if (swaps.every(([, masked, full]) => full == null || full === masked)) return row;
   let on = false;
-  const button = el('button', { type: 'button', className: 'btn ghost small', textContent: 'Pokaż pełne dane' });
-  button.addEventListener('click', () => {
-    on = !on;
-    button.textContent = on ? 'Ukryj pełne dane' : 'Pokaż pełne dane';
+  const button = el('button', { type: 'button', className: 'btn ghost small eye' });
+  const paint = () => {
+    const label = on ? 'Ukryj pełne dane' : 'Pokaż pełne dane';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.innerHTML = on ? EYE_OFF : EYE; // static markup, no user text
     for (const [node, masked, full] of swaps) node.textContent = on ? full ?? masked : masked;
-  });
+  };
+  button.addEventListener('click', () => { on = !on; paint(); });
+  paint();
   row.append(button);
   return row;
 }
-const mailEye = (row, x) => eye(row, [[row.querySelector('.row-title'), x.subject, x.full_subject], [row.querySelector('.row-body'), x.body, x.full_body]]);
+// ponytail: display-only mask of invoice numbers and amounts in mail. The values stay in the response and in the Faktury tab,
+// and the planner's catalog needs them to pay; mask them server-side if they ever count as vault secrets.
+const hideFigures = (text) => text.replace(/\b[A-Z]{2}\/\d{4}\/[\d/]*\d/g, '••••').replace(/\d[\d\u00a0 ]*,\d{2}\s?(zł|PLN)/g, '•••• $1');
+const mailEye = (row, x) => eye(row, [[row.querySelector('.row-title'), hideFigures(x.subject), x.full_subject ?? x.subject], [row.querySelector('.row-body'), hideFigures(x.body), x.full_body ?? x.body]]);
 const emailRow = (x) => mailEye(messageRow(x.from, x.received_at, x.subject, x.body, { testid: 'email-item', emailId: x.id }), x);
 function outboxRow(x) {
   const who = `Do: ${x.to}`;
@@ -270,7 +287,7 @@ const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid
 
 function vaultRow(x) {
   const code = el('code', { textContent: x.masked });
-  return eye(el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
+  return eye(el('li', { className: 'row vault-row', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
 }
 
 function contactRow(x) {
