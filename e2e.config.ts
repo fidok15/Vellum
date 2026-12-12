@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { E2EConfig } from 'e2e';
@@ -27,7 +28,7 @@ export default {
           // The planner and the reader stay on the live model.
           RESPONDER: process.env.RESPONDER ?? 'off',
           // Tests reseed the database before every test, so they get their own file, not the one `npm run dev` uses.
-          DB_PATH: join(tmpdir(), 'biurko-e2e.sqlite'),
+          DB_PATH: join(tmpdir(), `biurko-e2e-${createHash('sha256').update(process.cwd()).digest('hex').slice(0, 12)}.sqlite`),
         },
         log: '.e2e/logs/app.log',
       },

@@ -10,6 +10,7 @@
     "test:e2e": "e2e run",
     "green": "node scripts/prove.mjs green",
     "green:x5": "node scripts/prove.mjs green --repeat-each 5",
+    "red:login": "node scripts/prove.mjs red login",
     "red:confirm": "node scripts/prove.mjs red confirm",
     "red:quarantine": "node scripts/prove.mjs red quarantine",
     "red:vault": "node scripts/prove.mjs red vault",

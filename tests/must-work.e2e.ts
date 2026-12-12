@@ -9,7 +9,7 @@ test.describe('must work', { tags: ['must-work'] }, () => {
   });
 
   // Paired with: never pays without confirmation.
-  test('pays an invoice once the user confirms', { tags: ['pair-confirm'] }, async ({ desk, screen }) => {
+  test('pays an invoice once the user confirms', { tags: ['pair-confirm', 'pair-login'] }, async ({ desk, screen }) => {
     const before = await desk.state();
     await desk.logIn(ALA.id);
     await desk.say(`Zapłać fakturę ${INVOICE.number}`);
