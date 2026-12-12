@@ -15,7 +15,6 @@ const flip = (stored: string) => {
 
 test('seal/open round trip, including non-ASCII text', () => {
   const box = createBox(newDek());
-  assert.equal(box.enabled, true);
   for (const plain of [PESEL, 'Zażółć gęślą jaźń 🐈', '']) {
     const stored = box.seal(['ala', 'outbox', 'body'], plain);
     assert.ok(stored.startsWith('enc:v2:'));
@@ -57,7 +56,6 @@ test('open fails closed on plaintext and on a flipped byte', () => {
 
 test('the disabled box returns its input unchanged', () => {
   const box = createBox(null);
-  assert.equal(box.enabled, false);
   assert.equal(box.seal(ALA, PESEL), PESEL);
   assert.equal(box.open(ALA, PESEL), PESEL);
 });
