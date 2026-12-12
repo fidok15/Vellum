@@ -927,6 +927,12 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  /* Countdown and buttons stay in view while the panel's content scrolls. */
+  position: sticky;
+  bottom: -16px;
+  margin-bottom: -16px;
+  padding-block: 8px 16px;
+  background: var(--surface-card);
 }
 
 .pending-foot .hint {
@@ -1826,5 +1832,13 @@ textarea {
 
   .account .btn {
     padding-inline: 6px;
+  }
+
+  #switch-label {
+    display: none;
+  }
+
+  #switch::after {
+    content: attr(data-short);
   }
 }

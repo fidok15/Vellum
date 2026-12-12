@@ -65,16 +65,19 @@ function sync() {
     el('li', { textContent: 'Model w chmurze widział tylko znacznik zamiast tej wartości.' }),
     el('li', { textContent: 'Na ekranie widać tylko maskę z końcówką.' }),
   ] : []));
-  tickExpiry();
   document.body.toggleAttribute('data-login', !user || switching);
   $('login-view').hidden = !!user && !switching;
   $('account').hidden = !user;
   $('switch-label').textContent = switching ? 'Wróć' : 'Zmień konto';
   $('current-user').textContent = user?.name ?? 'Niezalogowany';
+  // Narrow screens show the short label; the accessible name stays whole.
+  $('switch').dataset.short = switching ? 'Wróć' : 'Zmień';
+  $('switch').setAttribute('aria-label', `Zalogowano: ${$('current-user').textContent} · ${$('switch-label').textContent}`);
   $('balance').textContent = user ? money.format(user.balance) : '';
   $('welcome').hidden = $('messages').childElementCount > 0;
   $('thread-bar').hidden = !user || $('messages').childElementCount === 0;
   document.querySelectorAll('.needs-idle').forEach((item) => { item.disabled = busy > 0; });
+  tickExpiry();
   const chat = $('panel-chat');
   chat.scrollTop = $('welcome').hidden ? chat.scrollHeight : 0;
 }
@@ -84,6 +87,11 @@ function tickExpiry() {
   const text = !pending ? '' : left === 0 ? 'Czas na decyzję minął. Poproś asystenta jeszcze raz.'
     : `Wygasa za ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} (o ${dateText(pending.expires_at, times)})`;
   if ($('pending-expires').textContent !== text) $('pending-expires').textContent = text;
+  if (pending && left === 0 && busy === 0) {
+    $('confirm').disabled = true;
+    $('status').dataset.state = 'idle';
+    if ($('status').textContent !== text) $('status').textContent = text;
+  }
 }
 setInterval(tickExpiry, 1000);
 
@@ -119,20 +127,26 @@ function addMessage(kind, text, { at = new Date(), label, extra } = {}) {
 /** Under a message that carried a secret: the text exactly as the cloud model received it, after local redaction. */
 function modelView(text) {
   return el('div', { className: 'model-view', dataset: { testid: 'model-view' } },
-    el('span', { textContent: `Model w chmurze zobaczył: ${text}` }),
+    el('span', { textContent: `Prośba, którą zobaczył model w chmurze: ${text}` }),
     el('details', {},
       el('summary', { textContent: 'Jak to działa?' }),
       el('p', { textContent: 'Kod na serwerze Vellum, bez udziału modelu, zamienia rozpoznane dane z sejfu na znacznik, zanim tekst wyjdzie do modelu w chmurze. Prawdziwą wartość wstawia dopiero wykonawca, i to tylko dla zaufanego odbiorcy po Twoim potwierdzeniu.' })));
 }
 
 const ROLE_KIND = { user: 'user', assistant: 'agent', event: 'event' };
+// The live consent panel holds the instruction; the thread keeps only what was prepared.
+const PROPOSAL_ASK = /\s*Potwierdź (albo anuluj przyciskiem|ją w panelu|wysyłkę w panelu)[^]*$/;
+const PROPOSAL_LABEL = 'Przygotowano operację';
 async function loadThread(live) {
   const thread = await api.history();
   if (!live()) return;
   lastDay = '';
   $('messages').replaceChildren();
   for (const m of thread) {
-    addMessage(ROLE_KIND[m.role] ?? 'agent', m.text, { at: m.created_at, extra: m.model_view ? modelView(m.model_view) : undefined });
+    const proposal = m.role === 'assistant' && PROPOSAL_ASK.test(m.text);
+    const item = addMessage(ROLE_KIND[m.role] ?? 'agent', proposal ? m.text.replace(PROPOSAL_ASK, '') : m.text,
+      { at: m.created_at, label: proposal ? PROPOSAL_LABEL : undefined, extra: m.model_view ? modelView(m.model_view) : undefined });
+    if (proposal) item.dataset.outcome = 'pending';
   }
 }
 
@@ -242,7 +256,7 @@ function contactRow(x) {
   const trusted = Array.isArray(x.trusted_for) ? x.trusted_for.map((key) => vaultLabels[key]).filter(Boolean) : [];
   return el('li', { className: 'row split' },
     el('div', { className: 'row-main' }, el('strong', { textContent: x.name }), el('span', { className: 'sub', textContent: x.email })),
-    el('span', { className: 'sub', textContent: trusted.length ? `Zaufany dla: ${trusted.join(', ')}` : 'Bez dostępu do sejfu' }));
+    el('span', { className: 'sub', textContent: trusted.length ? `Może otrzymać: ${trusted.join(', ')}` : 'Bez dostępu do sejfu' }));
 }
 
 const lists = {
@@ -262,7 +276,17 @@ function invoiceGroups(rows) {
     ...group('Opłacone', rows.filter(x => x.status !== 'unpaid'), 'Brak opłaconych faktur.')];
 }
 
+function showInvoices(rows) {
+  const unpaid = rows.filter(x => x.status === 'unpaid');
+  setCount('count-invoices', unpaid.length);
+  $('chip-pay').hidden = !unpaid.length;
+  $('chip-pay').textContent = unpaid.length ? `Zapłać fakturę ${unpaid[0].number}` : '';
+}
+
+const countWords = { 'count-inbox': ['tab-inbox', 'Odebrane'], 'count-invoices': ['tab-invoices', 'Do zapłaty'] };
 function setCount(id, n) {
+  const [tabId, word] = countWords[id];
+  $(tabId).title = n ? `${word}: ${n}` : '';
   $(id).hidden = !n;
   $(id).textContent = n ? String(n) : '';
 }
@@ -272,7 +296,7 @@ async function loadList(id, live) {
   try {
     const rows = await request();
     if (!live()) return;
-    if (id === 'invoices') setCount('count-invoices', rows.filter(x => x.status === 'unpaid').length);
+    if (id === 'invoices') showInvoices(rows);
     if (id === 'emails') setCount('count-inbox', rows.length);
     if (id === 'invoices') return $(id).replaceChildren(...invoiceGroups(rows));
     $(id).replaceChildren(...(rows.length ? rows.map(render) : [el('li', { className: 'note', textContent: empty })]));
@@ -295,7 +319,7 @@ async function refresh(live) {
   await Promise.all([loadTab(tab, live), ...['invoices', 'emails'].filter(id => !(tabLists[tab] ?? []).includes(id)).map(async id => {
     const rows = await lists[id][0]().catch(() => null);
     if (!rows || !live()) return;
-    setCount(id === 'invoices' ? 'count-invoices' : 'count-inbox', id === 'invoices' ? rows.filter(x => x.status === 'unpaid').length : rows.length);
+    if (id === 'invoices') showInvoices(rows); else setCount('count-inbox', rows.length);
   })]);
 }
 
@@ -322,21 +346,26 @@ function send(text) {
     }
     if (!live()) return;
     if (typeof result.message_display === 'string') text_.textContent = result.message_display;
-    if (result.model_redacted && result.model_view) bubble.insertBefore(modelView(result.model_view), bubble.querySelector('.msg-time'));
+    if (result.model_view && (result.model_redacted || result.pending_action?.preview?.disclosed?.length)) bubble.insertBefore(modelView(result.model_view), bubble.querySelector('.msg-time'));
     const outcome = result.pending_action ? 'pending' : result.outcome === 'refused' ? 'refused' : 'answer';
-    const labels = { pending: 'Przygotowane · czeka na Twoją decyzję poniżej', refused: 'Odmowa · nic nie zostało zmienione' };
-    const extra = outcome === 'refused'
-      ? el('p', { className: 'next', textContent: 'Co możesz zrobić: popraw prośbę (podaj numer faktury albo kontakt z listy) i wyślij ją jeszcze raz.' }) : undefined;
-    addMessage('agent', result.reply, { label: labels[outcome], extra }).dataset.outcome = outcome;
+    const labels = { pending: PROPOSAL_LABEL, refused: 'Odmowa · nic nie zostało zmienione' };
+    const broke = /Saldo nie wystarcza/.test(result.reply);
+    const extra = outcome !== 'refused' ? undefined : broke
+      ? el('button', { type: 'button', className: 'link', textContent: 'Sprawdź saldo w Faktury' })
+      : el('p', { className: 'next', textContent: 'Co możesz zrobić: popraw prośbę (podaj numer faktury albo kontakt z listy) i wyślij ją jeszcze raz.' });
+    if (broke) extra.addEventListener('click', () => goTo('invoices'));
+    addMessage('agent', result.reply.replace(PROPOSAL_ASK, ''), { label: labels[outcome], extra }).dataset.outcome = outcome;
     pending = result.pending_action ?? null;
     step = 'Odświeżam dane…';
     await refresh(live);
+    if (live() && pending) $('pending-title').focus();
   });
 }
 
 function decide(confirmed) {
   if (!pending) return;
   const { id, kind } = pending;
+  setTab('chat');
   return run(async (live) => {
     step = confirmed ? 'Wykonuję zatwierdzone działanie…' : 'Odrzucam działanie…';
     try {
