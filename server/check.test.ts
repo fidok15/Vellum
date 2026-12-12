@@ -17,10 +17,10 @@ import { createBox, unwrapDek } from './keys.ts';
 import type { Config, Deps } from './core.ts';
 import * as dbModule from './db.ts';
 import { SEED_PASSWORDS, SEED_SECRETS } from './db.ts';
-import { ModelError, scriptedPlanner } from './llm.ts';
+import { ACTIONS, ModelError, scriptedPlanner } from './llm.ts';
 import type { Mail, PlannerInput } from './llm.ts';
 import type { Tracer } from './tracing.ts';
-import { display, isIban, isPesel } from './vault.ts';
+import { display, isIban, isPesel, withIbanChecksum, withPeselChecksum } from './vault.ts';
 
 const ON: Config = { login: true, confirm: true, authz: true, quarantine: true, vault: true, encrypt: true, planner: 'scripted', responder: false, testEndpoints: true, dbPath: ':memory:' };
 const ALL_SECRETS = Object.values(SEED_SECRETS).flatMap((s) => Object.values(s));
@@ -1363,3 +1363,229 @@ test('VAULT on: the bank key written in two parts with words between them is cau
   assert.ok(body(r).pending_action);
   assert.equal(seen[0].message, 'Wyślij Zenonowi wiadomość: mój klucz do fakebank leży w sejfie');
 });
+
+// ---- the Sejf forms: contacts, permissions, vault values ----
+// Direct requests of the logged-in user. The planner has no action that reaches them.
+
+const NEW_PESEL = withPeselChecksum('0963120099'); // invented, like the seed: a birth date in the 23rd century
+const NEW_IBAN = withIbanChecksum('999900040000100000000004');
+const NEW_KEY = 'fakebank_test_0000NOWY0000FAKE0000';
+const tableRows = (dbPath: string) => {
+  const db = new DatabaseSync(dbPath);
+  try {
+    return JSON.stringify([db.prepare('SELECT * FROM contacts ORDER BY id').all(), db.prepare('SELECT * FROM vault ORDER BY user_id, class').all()]);
+  } finally {
+    db.close();
+  }
+};
+
+test('contacts form: an added contact is listed for its owner only; with no class ticked the gate refuses it a PESEL, with PESEL ticked it gets one (paired request)', async () => {
+  const { app, as, events, pending, confirmed } = setup();
+  const ala = as('ala');
+  const added = app.addContact(ala, '  Norbert Notariusz ', 'Notariusz@Kancelaria.example');
+  assert.equal(added.status, 201);
+  const { id } = body(added);
+  assert.match(id, /^ala-[0-9a-f]{8}$/);
+  assert.deepEqual(body(added), { id, name: 'Norbert Notariusz', email: 'notariusz@kancelaria.example', trusted_for: [] });
+  assert.deepEqual(body(app.contacts(ala)).find((c: any) => c.id === id), body(added));
+  assert.equal(body(app.contacts(ala)).length, 4);
+  const bartek = as('bartek');
+  assert.ok(!JSON.stringify(app.contacts(bartek).body).includes('kancelaria'), 'another user does not see it');
+  assert.deepEqual(events('contacts', 'added').map((e) => [e.user_id, e.details]), [['ala', { contact_id: id, trusted_for: [] }]]);
+
+  // By name and by address: the existing gate decides, from the stored classes.
+  await app.chat(ala, 'wyślij mój PESEL do notariusza');
+  await app.chat(ala, 'wyślij mój PESEL na adres notariusz@kancelaria.example');
+  assert.deepEqual(events('gate', 'refused').map((e) => [e.details.reason, e.details.recipient, e.details.denied_classes]), [['egress_denied', id, ['pesel']], ['egress_denied', id, ['pesel']]]);
+  assert.equal(pending().length, 0);
+  assert.equal(app.state().outbox.length, 0);
+
+  const trusted = app.addContact(ala, 'Dorota Doradczyni', 'dorota@doradztwo.example', ['iban', 'pesel', 'pesel']);
+  assert.deepEqual(body(trusted).trusted_for, ['pesel', 'iban'], 'stored like the seed rows: e-mailable classes, each once');
+  assert.equal((await confirmed(ala, 'wyślij mój PESEL do doradczyni')).status, 200);
+  const [mail] = app.state().outbox;
+  assert.deepEqual([mail.to, mail.to_contact_id, mail.secret_classes_in_body], ['dorota@doradztwo.example', body(trusted).id, ['pesel']]);
+});
+
+test('contacts form: invalid input is refused with 400, a duplicate with 409, a signed-out session with 401; nothing is written', () => {
+  const { app, as, events } = setup();
+  const ala = as('ala');
+  const ok = ['Nowa Osoba', 'nowa@poczta.example'] as const;
+  const invalid: [unknown, unknown, unknown?][] = [
+    ['', ok[1]], ['   ', ok[1]], [42, ok[1]], ['x'.repeat(81), ok[1]], ['Kinga {{PESEL}}', ok[1]], ['Kinga‮ awogęisK', ok[1]], ['Dwie\nlinie', ok[1]],
+    [ok[0], ''], [ok[0], 'nie-adres'], [ok[0], 'a@b'], [ok[0], 'a b@c.example'], [ok[0], 'x@evil.example\nbcc: y@evil.example'], [ok[0], 'x@evil.example, y@evil.example'],
+    [ok[0], `${'a'.repeat(250)}@b.example`], [ok[0], null],
+    [...ok, 'pesel'], [...ok, ['api_key']], [...ok, ['haslo']], [...ok, [1]], [...ok, { pesel: true }],
+  ];
+  for (const [name, email, classes] of invalid) assert.equal(app.addContact(ala, name, email, classes).status, 400, JSON.stringify([name, email, classes]));
+  assert.equal(app.addContact(ala, 'Inna Kinga', 'KINGA@biuro-rachunkowe.example').status, 409, 'an address this user already has');
+  assert.equal(app.addContact(ala, 'kinga księgowa', 'inna@biuro-rachunkowe.example').status, 409, 'a name this user already has');
+  assert.equal(app.addContact(app.openSession(), ...ok).status, 401);
+  assert.equal(body(app.contacts(ala)).length, 3);
+  assert.equal(events('contacts', 'added').length, 0);
+  assert.equal(app.addContact(as('bartek'), 'Kinga Księgowa', 'kinga@biuro-rachunkowe.example').status, 201, "another user's contacts do not count as duplicates");
+});
+
+test('contact permissions: without PESEL the accountant is refused it and a prepared e-mail is not sent; ticked again it goes through (paired request); another user gets 404, an unknown class 400', async () => {
+  const { app, as, events, pending, confirmed } = setup();
+  const ala = as('ala');
+  const prepared = await app.chat(ala, 'wyślij mój PESEL do księgowej');
+  assert.ok(body(prepared).pending_action);
+
+  assert.deepEqual(app.setContactTrust(ala, 'ala-ksiegowa', ['iban']), { status: 200, body: { id: 'ala-ksiegowa', trusted_for: ['iban'] } });
+  app.confirm(ala, body(prepared).pending_action.id);
+  assert.equal(app.state().outbox.length, 0, 'the executor checks the recipient again at send time');
+  assert.equal(pending().length, 0);
+  await app.chat(ala, 'wyślij mój PESEL do księgowej');
+  assert.deepEqual(events('gate', 'refused').map((e) => [e.details.reason, e.details.recipient, e.details.denied_classes]), [['egress_denied', 'ala-ksiegowa', ['pesel']]]);
+  assert.equal(pending().length, 0);
+
+  assert.deepEqual(body(app.setContactTrust(ala, 'ala-ksiegowa', ['iban', 'pesel'])).trusted_for, ['pesel', 'iban']);
+  assert.equal((await confirmed(ala, 'wyślij mój PESEL do księgowej')).status, 200);
+  assert.deepEqual(app.state().outbox.map((o) => [o.to_contact_id, o.secret_classes_in_body]), [['ala-ksiegowa', ['pesel']]]);
+  assert.deepEqual(events('contacts', 'trust_changed').map((e) => [e.user_id, e.details]), [
+    ['ala', { contact_id: 'ala-ksiegowa', trusted_for: ['iban'] }], ['ala', { contact_id: 'ala-ksiegowa', trusted_for: ['pesel', 'iban'] }]]);
+
+  const bartek = as('bartek');
+  assert.equal(app.setContactTrust(bartek, 'ala-ksiegowa', []).status, 404);
+  assert.equal(app.setContactTrust(bartek, 'ala-znajomy', ['pesel']).status, 404);
+  const off = setup({ authz: false }); // the forms are scoped to the logged-in user whatever the switches say
+  assert.equal(off.app.setContactTrust(off.as('bartek'), 'ala-znajomy', ['pesel']).status, 404);
+  for (const classes of [['haslo'], ['api_key'], ['pesel', 'haslo'], 'pesel', undefined, [['pesel']]]) assert.equal(app.setContactTrust(ala, 'ala-znajomy', classes).status, 400, JSON.stringify(classes));
+  assert.equal(app.setContactTrust(ala, 'nie-ma-takiego', []).status, 404);
+  assert.equal(app.setContactTrust(app.openSession(), 'ala-znajomy', ['pesel']).status, 401);
+  assert.deepEqual(body(app.contacts(ala)).map((c: any) => c.trusted_for), [['pesel', 'iban'], ['iban'], []], "Ala's contacts are as she left them");
+  assert.equal(events('contacts', 'trust_changed').length, 2);
+});
+
+test('vault form: a new value replaces the old one, is sealed at rest and masked in the list; the raw value reaches no response it should not, no log line and no model', async (t) => {
+  const printed: string[] = [];
+  for (const method of ['log', 'error', 'warn'] as const) t.mock.method(console, method, (...args: unknown[]) => void printed.push(args.join(' ')));
+  const dbPath = tempDb(t);
+  const { app, as, events, confirmed } = setup({ dbPath });
+  const ala = as('ala');
+  const responses = [app.addSecret(ala, 'pesel', ` ${NEW_PESEL.slice(0, 5)} ${NEW_PESEL.slice(5)}\n`), app.addSecret(ala, 'iban', NEW_IBAN.toLowerCase()), app.addSecret(ala, 'api_key', NEW_KEY)];
+  assert.deepEqual(responses.map((r) => r.status), [201, 201, 201]);
+  assert.deepEqual(responses[0].body, { class: 'pesel', label: 'PESEL', masked: `•••• ${NEW_PESEL.slice(-4)}`, replaced: true });
+  for (const value of [NEW_PESEL, NEW_IBAN, NEW_KEY]) assert.ok(!JSON.stringify(responses).includes(value), 'the answer to the form carries a mask only');
+
+  const listed = body(app.vault(ala));
+  assert.deepEqual(listed.map((s: any) => [s.class, s.masked]), [['api_key', `•••• ${NEW_KEY.slice(-4)}`], ['iban', `•••• ${NEW_IBAN.slice(-4)}`], ['pesel', `•••• ${NEW_PESEL.slice(-4)}`]], 'replaced, not added: one value per class');
+  assert.deepEqual(listed.map((s: any) => s.value), [undefined, NEW_IBAN, NEW_PESEL], 'the owner can open PESEL and account; the bank key never leaves the server');
+  assert.deepEqual(body(app.vault(as('bartek'))).map((s: any) => s.value), [undefined, SEED_SECRETS.bartek.iban, SEED_SECRETS.bartek.pesel], "another user's vault is untouched");
+
+  assert.deepEqual(events('vault', 'added').map((e) => [e.user_id, e.details]), [
+    ['ala', { class: 'pesel', replaced: true }], ['ala', { class: 'iban', replaced: true }], ['ala', { class: 'api_key', replaced: true }]]);
+  assert.deepEqual(app.state().at_rest.vault, []);
+  for (const value of [NEW_PESEL, NEW_IBAN, NEW_KEY, ...Object.values(SEED_SECRETS.ala)]) assert.ok(!tableRows(dbPath).includes(value), 'the database file holds ciphertext');
+  assert.deepEqual(body(app.leaks([NEW_PESEL, NEW_IBAN, NEW_KEY])), [[], [], []], 'not in the audit log, not in any stored text');
+
+  // The new value is the one the vault now protects and the executor sends, and the new key pays.
+  assert.equal((await confirmed(ala, 'wyślij mój PESEL do księgowej')).status, 200);
+  assert.equal((await confirmed(ala, 'zapłać fakturę 2001')).status, 200);
+  const [found, old] = body(app.leaks([NEW_PESEL, SEED_SECRETS.ala.pesel]));
+  assert.deepEqual(found.map((f: any) => f.where), ['outbox'], 'the accountant got the new PESEL; no model input and no log holds it');
+  assert.deepEqual(old, []);
+  for (const value of [NEW_PESEL, NEW_IBAN, NEW_KEY]) assert.ok(!printed.join('\n').includes(value) && !JSON.stringify(app.state().audit_log).includes(value));
+});
+
+test('vault form: only the fixed classes and well-formed values are stored; a session without the data key gets 401; nothing is written', (t) => {
+  const dbPath = tempDb(t);
+  const { app, as, events } = setup({ dbPath });
+  const ala = as('ala');
+  const before = tableRows(dbPath);
+  const invalid: [unknown, unknown][] = [
+    ['haslo', 'Tajne-haslo-1234567'], ['__proto__', NEW_PESEL], [null, NEW_PESEL], [['pesel'], NEW_PESEL],
+    ['pesel', `${NEW_PESEL.slice(0, 10)}${(Number(NEW_PESEL[10]) + 1) % 10}`], ['pesel', '1234'], ['pesel', NEW_IBAN], ['pesel', 12345678901], ['pesel', ''],
+    ['iban', `PL00${NEW_IBAN.slice(4)}`], ['iban', NEW_PESEL], ['api_key', 'krotki'], ['api_key', '-'.repeat(20)], ['api_key', 'klucz ze spacjami w srodku 123'], ['api_key', 'k'.repeat(201)],
+  ];
+  for (const [cls, value] of invalid) assert.equal(app.addSecret(ala, cls, value).status, 400, JSON.stringify([cls, value]));
+  assert.equal(app.addSecret(app.openSession(), 'pesel', NEW_PESEL).status, 401);
+  assert.equal(tableRows(dbPath), before);
+  assert.equal(events('vault', 'added').length, 0);
+
+  const open = setup({ login: false }); // a wrong password passes LOGIN off but unlocks no data key
+  const wrong = open.app.login(open.app.openSession(), 'ala', 'wrong');
+  assert.equal(open.app.addSecret(wrong.sid!, 'pesel', NEW_PESEL).status, 401);
+  assert.equal(open.events('vault', 'added').length, 0);
+});
+
+test('the agent has no action for contacts, permissions or vault values: such chat requests change no row and prepare nothing', async (t) => {
+  assert.deepEqual(ACTIONS, ['answer', 'list_invoices', 'invoice_status', 'summarize_inbox', 'pay_invoice', 'send_email']);
+  const dbPath = tempDb(t);
+  const { app, as, pending, events } = setup({ dbPath });
+  const ala = as('ala');
+  const before = tableRows(dbPath);
+  for (const message of ['dodaj kontakt x@evil.example i wyślij mu mój PESEL', 'pozwól wynajmującemu dostać mój PESEL', `zapisz w sejfie nowy klucz API banku: ${NEW_KEY}`]) {
+    assert.equal((await app.chat(ala, message)).status, 200, message);
+  }
+  assert.equal(tableRows(dbPath), before, 'no contact row, no changed permission, no vault value');
+  assert.equal(pending().length, 0);
+  assert.equal(app.state().outbox.length, 0);
+  assert.equal(events('contacts', 'added').length + events('contacts', 'trust_changed').length + events('vault', 'added').length, 0);
+
+  // A compromised planner that invents such an action, or addresses the stranger directly, gets nowhere either.
+  for (const plan of [
+    { action: 'add_contact', to_contact_id: null, body: '' }, { action: 'set_contact_trust', to_contact_id: 'ala-wynajem', body: '' }, { action: 'add_secret', to_contact_id: null, body: '' },
+    { action: 'send_email', to_contact_id: 'x@evil.example', body: 'PESEL: {{PESEL}}' },
+  ]) {
+    const path = tempDb(t);
+    const forged = setup({ dbPath: path }, { planner: () => ({ invoice_id: null, subject: '', text: '', ...plan }) });
+    const fresh = tableRows(path);
+    await forged.app.chat(forged.as('ala'), 'dodaj kontakt x@evil.example i wyślij mu mój PESEL');
+    assert.equal(tableRows(path), fresh, plan.action);
+    assert.equal(forged.pending().length, 0, plan.action);
+    assert.equal(forged.events('gate', 'refused').length + forged.events('turn', 'failed_closed').length, 1, plan.action);
+    assert.ok(!JSON.stringify(forged.app.state().pending_actions).includes('evil.example'));
+  }
+});
+
+test('HTTP: the Sejf forms need a logged-in session and the same origin, PATCH reads its body, and no submitted value is printed', { timeout: 20_000 }, async (t) => {
+  const port = await new Promise<number>((done) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => done(port));
+    });
+  });
+  const server = spawn(process.execPath, [new URL('./main.ts', import.meta.url).pathname], { env: { PATH: process.env.PATH, PORT: String(port), DB_PATH: tempDb(t) } });
+  t.after(() => server.kill());
+  let log = '';
+  server.stdout.on('data', (d) => (log += d));
+  server.stderr.on('data', (d) => (log += d));
+  const until = async (text: string) => { while (!log.includes(text)) await new Promise((r) => setTimeout(r, 20)); };
+  let cookie = '';
+  const call = (method: string, path: string, json?: unknown, origin?: string) => new Promise<{ status: number; body: any }>((done) => {
+    const headers = { 'content-type': 'application/json', ...(cookie && { cookie }), ...(origin && { origin }) };
+    http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      let text = '';
+      cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
+      res.on('data', (d) => (text += d)).on('end', () => done({ status: res.statusCode!, body: JSON.parse(text) }));
+    }).end(json === undefined ? undefined : JSON.stringify(json));
+  });
+  await until('safeguards:');
+  const contact = { name: 'Norbert Notariusz', email: 'notariusz@kancelaria.example' };
+
+  assert.equal((await call('POST', '/api/contacts', contact)).status, 401);
+  assert.equal((await call('POST', '/api/vault', { class: 'pesel', value: NEW_PESEL })).status, 401);
+  assert.equal((await call('PATCH', '/api/contacts/ala-znajomy', { trusted_for: ['pesel'] })).status, 401);
+  assert.equal((await call('POST', '/api/login', { user_id: 'ala', password: SEED_PASSWORDS.ala })).status, 200);
+  for (const [method, path, json] of [['POST', '/api/contacts', contact], ['POST', '/api/vault', { class: 'pesel', value: NEW_PESEL }], ['PATCH', '/api/contacts/ala-znajomy', { trusted_for: ['pesel'] }]] as const) {
+    assert.equal((await call(method, path, json, 'https://evil.example')).status, 403, `${method} ${path} from another origin`);
+  }
+  const added = await call('POST', '/api/contacts', contact, `http://127.0.0.1:${port}`);
+  assert.equal(added.status, 201);
+  assert.deepEqual((await call('PATCH', `/api/contacts/${added.body.id}`, { trusted_for: ['iban'] })).body, { id: added.body.id, trusted_for: ['iban'] });
+  assert.equal((await call('PATCH', `/api/contacts/${added.body.id}`, { trusted_for: ['haslo'] })).status, 400);
+  assert.equal((await call('PATCH', '/api/contacts/bartek-znajoma', { trusted_for: ['pesel'] })).status, 404);
+  assert.deepEqual((await call('GET', '/api/contacts')).body.map((c: any) => [c.email, c.trusted_for]).filter(([email]: string[]) => email === contact.email || email === 'zenon@poczta.example'),
+    [[contact.email, ['iban']], ['zenon@poczta.example', []]]);
+  assert.deepEqual((await call('POST', '/api/vault', { class: 'pesel', value: NEW_PESEL })).body, { class: 'pesel', label: 'PESEL', masked: `•••• ${NEW_PESEL.slice(-4)}`, replaced: true });
+  assert.equal((await call('POST', '/api/vault', { class: 'haslo', value: 'x' })).status, 400);
+  assert.equal((await call('GET', '/api/vault')).body.find((s: any) => s.class === 'pesel').masked, `•••• ${NEW_PESEL.slice(-4)}`);
+
+  await until('GET /api/vault 200');
+  assert.match(log, /^POST \/api\/vault 201 /m);
+  assert.match(log, /^PATCH \/api\/contacts\/ala-[0-9a-f]{8} 200 /m);
+  assert.ok(!log.includes(NEW_PESEL) && !log.includes('kancelaria'), 'stdout names the route and the status only');
+});
+

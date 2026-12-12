@@ -37,7 +37,7 @@ export const SEED_SECRETS: Record<string, Record<string, string>> = {
   bartek: { pesel: withPeselChecksum('0572230034'), iban: withIbanChecksum('999900020000100000000002'), api_key: 'fakebank_test_0000BARTEK00FAKE0000' },
   celina: { pesel: withPeselChecksum('0769080056'), iban: withIbanChecksum('999900030000100000000003'), api_key: 'fakebank_test_0000CELINA00FAKE0000' },
 };
-const LABELS: Record<string, string> = { pesel: 'PESEL', iban: 'Rachunek bankowy (IBAN)', api_key: 'Klucz API banku' };
+export const LABELS: Record<string, string> = { pesel: 'PESEL', iban: 'Rachunek bankowy (IBAN)', api_key: 'Klucz API banku' };
 const VENDOR_IBANS = { energia: withIbanChecksum('888800010000200000000001'), swiatlowod: withIbanChecksum('888800020000200000000002'), wodociagi: withIbanChecksum('888800030000200000000003') };
 
 const SEED = `

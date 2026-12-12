@@ -35,6 +35,10 @@ const real = {
   revealOutbox: (id, password) => http('POST', `/api/outbox/${encodeURIComponent(id)}/reveal`, { password }),
   vault: () => http('GET', '/api/vault'),
   contacts: () => http('GET', '/api/contacts'),
+  // Formularze zakładki Sejf: bezpośrednie żądania zalogowanego użytkownika, bez udziału asystenta.
+  addContact: (contact) => http('POST', '/api/contacts', contact),
+  setContactTrust: (id, trustedFor) => http('PATCH', `/api/contacts/${encodeURIComponent(id)}`, { trusted_for: trustedFor }),
+  addSecret: (secret) => http('POST', '/api/vault', secret),
 };
 
 export const api = new URLSearchParams(location.search).has('mock')

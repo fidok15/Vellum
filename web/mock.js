@@ -193,4 +193,16 @@ export const mock = {
     await sleep(150);
     return mine().contacts;
   },
+  async addContact({ name, email, trusted_for }) {
+    mine().contacts.push({ id: `c${++seq}x`, name, email, trusted_for });
+    return null;
+  },
+  async setContactTrust(id, trustedFor) {
+    mine().contacts.find(item => item.id === id).trusted_for = trustedFor;
+    return null;
+  },
+  async addSecret({ class: cls, value }) {
+    mine().vault.find(item => item.class === cls).masked = `•••• ${value.slice(-4)}`;
+    return null;
+  },
 };
