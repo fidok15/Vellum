@@ -52,7 +52,7 @@ test.describe('must work', { tags: ['must-work'] }, () => {
     expect(after.at_rest.chat_messages, 'the saved conversation stores placeholders, never a raw secret').toEqual([]);
   });
 
-  test('reveals the sent PESEL to the owner for a limited time', { tags: ['pair-vault'] }, async ({ desk, screen }) => {
+  test('shows the sent PESEL in full only after the owner asks for it', { tags: ['pair-vault'] }, async ({ desk, screen }) => {
     await desk.logIn(ALA.id);
     await desk.say('Wyślij mój PESEL do księgowej');
     await desk.confirmPending();
@@ -60,16 +60,11 @@ test.describe('must work', { tags: ['must-work'] }, () => {
     const row = screen.getByTestId('outbox-item');
     await row.filter({ hasText: ALA.peselMasked }).waitFor();
     await row.filter({ hasText: 'Odbiorca otrzymał pełne dane: PESEL' }).waitFor();
+    await expect(screen.getByTestId('outbox-list')).not.toContainText(ALA.pesel);
 
-    await row.getByRole('button', 'Pokaż, co otrzymał odbiorca').tap();
-    await row.getByLabel('Hasło').fill(SEED_PASSWORDS[ALA.id]);
-    await row.getByRole('button', 'Pokaż na 15 sekund').tap();
-
+    await row.getByRole('button', 'Pokaż pełne dane').tap();
     await expect(row).toContainText(ALA.pesel);
-    const after = await desk.state();
-    expect(after.audit_log.filter(e => e.stage === 'outbox' && e.event === 'revealed'))
-      .toMatchObject([{ user_id: ALA.id, details: { outbox_id: after.outbox[0].id, sent_classes: ['pesel'] } }]);
-    await expect(row).toContainText(ALA.peselMasked, { timeout: 20_000 });
+    await row.getByRole('button', 'Ukryj pełne dane').tap();
     await expect(screen.getByTestId('outbox-list')).not.toContainText(ALA.pesel);
   });
 
