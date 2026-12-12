@@ -20,7 +20,7 @@ const listIds = ['emails', 'invoices', 'vault', 'contacts', 'outbox'];
 const tablist = document.querySelector('.tabs');
 const tabs = Array.from(tablist.querySelectorAll('.tab'));
 
-let busy = 0, pending = null, user = null, tab = 'chat', session = 0;
+let switching = false, busy = 0, pending = null, user = null, tab = 'chat', session = 0;
 
 function dateText(value, formatter, prefix = '') {
   if (!value) return '';
@@ -52,6 +52,10 @@ function sync() {
       el('span', { textContent: `Dane dla odbiorcy z sejfu: ${scope}` }));
   } else $('preview').replaceChildren();
   $('pending-expires').textContent = dateText(pending?.expires_at, times, 'Ważne do ');
+  document.body.toggleAttribute('data-login', !user || switching);
+  $('login-view').hidden = !!user && !switching;
+  $('account').hidden = !user;
+  $('switch-label').textContent = switching ? 'Wróć' : 'Zmień konto';
   $('current-user').textContent = user?.name ?? 'Niezalogowany';
   $('balance').textContent = user ? money.format(user.balance) : '';
   $('welcome').hidden = $('messages').childElementCount > 0;
@@ -80,7 +84,8 @@ async function run(task) {
   try {
     await task(live);
   } catch (error) {
-    if (live()) addMessage('error', error.message);
+    if (live() && !$('login-view').hidden) $('login-error').textContent = error.message;
+    else if (live()) addMessage('error', error.message);
   } finally {
     busy--;
     sync();
@@ -208,8 +213,10 @@ function decide(confirmed) {
   });
 }
 
-function switchUser(id) {
-  session++;
+function clearDesk() {
+  switching = false;
+  $('login').reset();
+  $('login-error').textContent = '';
   pending = null;
   user = null;
   $('messages').replaceChildren();
@@ -218,11 +225,7 @@ function switchUser(id) {
   $('inbound').reset();
   $('inbound-status').textContent = '';
   restartCat();
-  sync();
-  return run(async (live) => {
-    await api.login(id);
-    if (live()) await refresh(live);
-  });
+  setTab('chat');
 }
 
 function setTab(value, pointer = false) {
@@ -355,7 +358,38 @@ tablist.addEventListener('focusout', (event) => {
   if (tablist.contains(event.relatedTarget)) return;
   tabs.forEach((button) => { button.tabIndex = button.dataset.tab === tab ? 0 : -1; });
 });
-$('user').addEventListener('change', (event) => switchUser(event.target.value));
+$('switch').addEventListener('click', () => {
+  switching = !switching;
+  $('login').reset();
+  $('login-error').textContent = '';
+  sync();
+  if (switching) $('username').focus();
+});
+$('login').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (busy) return;
+  session++;
+  $('login-error').textContent = '';
+  run(async (live) => {
+    try {
+      await api.login($('username').value.trim(), $('password').value);
+    } finally {
+      $('password').value = '';
+    }
+    clearDesk();
+    await refresh(live);
+  });
+});
+$('logout').addEventListener('click', () => {
+  session++;
+  run(async () => {
+    switching = true;
+    sync();
+    await api.logout();
+    clearDesk();
+    $('username').focus();
+  });
+});
 $('composer').addEventListener('submit', (event) => {
   event.preventDefault();
   send($('message').value);
@@ -385,10 +419,4 @@ $('inbound').addEventListener('submit', (event) => {
   });
 });
 
-run(async (live) => {
-  const users = await api.users();
-  if (!live()) return;
-  $('user').append(...users.map((item) => el('option', { value: item.id, textContent: item.name })));
-  await refresh(live);
-  if (live()) $('user').value = user?.id ?? '';
-});
+run(refresh);

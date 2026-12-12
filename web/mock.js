@@ -40,7 +40,7 @@ let current = null; // id zalogowanego użytkownika
 let seq = 0;
 
 function mine() {
-  if (!current) throw new Error('Najpierw wybierz użytkownika');
+  if (!current) throw new Error('Najpierw się zaloguj');
   return state[current];
 }
 function propose(kind, summary, apply, amount = 0) {
@@ -54,14 +54,16 @@ function propose(kind, summary, apply, amount = 0) {
 const view = (p) => p && { id: p.id, kind: p.kind, summary: p.summary, preview: p.preview, expires_at: p.expires_at };
 
 export const mock = {
-  async users() {
-    await sleep(120);
-    return USERS;
+  async logout() {
+    if (current) mine().pending = null;
+    current = null;
+    return { user: null };
   },
   async login(userId) {
     await sleep(120);
     const user = USERS.find((u) => u.id === userId);
-    if (!user) throw new Error('Nieznany użytkownik');
+    if (!user) throw new Error('Nieprawidłowy login lub hasło.');
+    if (current && current !== userId) mine().pending = null;
     current = userId;
     return { user };
   },
