@@ -1,0 +1,9 @@
+# docker compose up --build, then open http://localhost:3000
+services:
+  vellum:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000" # loopback only; the server refuses any Host other than localhost:3000 and 127.0.0.1:3000
+    env_file:
+      - path: .env # ANTHROPIC_API_KEY; without it the chat answers 503 and the rest of the API works
+        required: false

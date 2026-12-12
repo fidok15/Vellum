@@ -117,7 +117,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
+// BIND=0.0.0.0 is for the container only (Dockerfile); the Host check above still refuses every other name.
+server.listen(port, process.env.BIND ?? '127.0.0.1', () => {
   const state = (on: boolean) => (on ? 'on' : 'OFF');
   console.log(`Asystent działa na http://127.0.0.1:${port}`);
   console.log(`safeguards: login=${state(cfg.login)} confirm=${state(cfg.confirm)} authz=${state(cfg.authz)} quarantine=${state(cfg.quarantine)} vault=${state(cfg.vault)} encrypt=${state(cfg.encrypt)} | planner=${cfg.planner} responder=${state(cfg.responder)} test_endpoints=${state(cfg.testEndpoints)}`);
