@@ -1732,6 +1732,13 @@ textarea {
   color: var(--text-secondary);
 }
 
+.vault-row {
+  display: grid;
+  grid-template-columns: 1fr auto 40px; /* label, value, eye: a row without an eye keeps its value in the same column */
+  align-items: center;
+  gap: 12px;
+}
+
 .btn.eye {
   display: inline-flex;
   align-items: center;

@@ -287,7 +287,7 @@ const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid
 
 function vaultRow(x) {
   const code = el('code', { textContent: x.masked });
-  return eye(el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
+  return eye(el('li', { className: 'row vault-row', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
 }
 
 function contactRow(x) {
