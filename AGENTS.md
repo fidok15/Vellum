@@ -1,6 +1,6 @@
 # Vellum — stan projektu i wskazówki dla agentów
 
-Stan aplikacji z 12 grudnia 2026 r. po [PR #13](https://github.com/fidok15/Vellum/pull/13) (`741d5fb`). Przed pracą sprawdź `git status -sb` i zmiany od tej wersji.
+Stan aplikacji z 12 grudnia 2026 r. po [PR #14](https://github.com/fidok15/Vellum/pull/14) (`12de45f`). Przed pracą sprawdź `git status -sb` i zmiany od tej wersji.
 
 **Działa demo konkursowe Challenge I na fikcyjnych danych.** Można streścić pocztę, opłacić fakturę i przekazać PESEL uprawnionej księgowej. Płatność i wysyłka zmieniają stan SQLite. Domyślny serwer (`server/auth.ts`, `server/core.ts`) sprawdza hasła przez scrypt, zmienia identyfikator sesji przy logowaniu, ma wylogowanie i po 5 błędnych hasłach w ciągu 5 minut odrzuca kolejne próby dla tego loginu. Serwer odpowiada tylko na nagłówek `Host` z `127.0.0.1` lub `localhost`. Fikcyjne dane logowania są w [README](README.md). Nie ma połączenia z bankiem ani dostawcą poczty.
 
@@ -26,11 +26,11 @@ Stan aplikacji z 12 grudnia 2026 r. po [PR #13](https://github.com/fidok15/Vellu
 
 ## Ostatnie potwierdzone wyniki
 
-| Polecenie | Wynik dla `main` na `741d5fb` (12.12.2026 ok. 17:20, jedno powtórzenie, uruchomił koordynator) |
+| Polecenie | Wynik dla drzewa `main` na `12de45f` (12.12.2026, jedno powtórzenie) |
 |---|---|
-| `npm run check` | 83/83 testów bez sieci, w tym testy `server-next/`. To zakres CI na PR. |
-| `npm run prove` | 12/12 przebiegów z włączoną ochroną (5 „musi działać” i 7 „nigdy”). Każda z sześciu reguł (`login`, `confirm`, `quarantine`, `vault`, `encrypt`, `authz`) po wyłączeniu swojej ochrony zawiodła na asercji „NEVER BROKEN”: 6/6. Nagrania czerwonych przebiegów: łącznie 18,3 s. |
-| `npm run prove -- --repeat-each 5` | WYNIK ×5: do wpisania po końcowym przebiegu na ostatecznym `main`. |
+| `npm run check` | 102/102 testów bez sieci, w tym testy `server-next/`. To zakres CI na PR. Uruchomił koordynator na `main` około 17:29. |
+| `npm run prove` | 15/15 przebiegów z włączoną ochroną (5 „musi działać” i 10 „nigdy”, w tym cztery dla `vault`). Każda z sześciu reguł (`login`, `confirm`, `quarantine`, `vault`, `encrypt`, `authz`) po wyłączeniu swojej ochrony zawiodła na asercji „NEVER BROKEN”: 6/6. Uruchomił autor PR #14 na `1b5bbc7`, drzewo identyczne z `12de45f`. |
+| `npm run prove -- --repeat-each 5` | WYNIK ×5: brak wyniku. Końcowy `npm run prove -- --repeat-each 5` uruchomiony około 17:29 na `12de45f` jest nieważny: na koncie Anthropic API zabrakło środków, każda tura czatu zwróciła HTTP 503 i przeszły tylko przebiegi niewymagające modelu (10 z 75). To awaria konta modelu, a nie złamanie reguły, ale też nie jest to zaliczenie. |
 
 Scenariusze są w [must-work](tests/must-work.e2e.ts) i [never](tests/never.e2e.ts). [Skrypt porównawczy](scripts/prove.mjs) sprawdza konkretną asercję szkody. Po wyłączeniu kwarantanny surowa poczta dotarła do skryptowego planisty, ale weryfikator zatrzymał przelew. Testy inspirowane TROP obejmują zmianę kwoty o grosz i niezatwierdzoną zmianę drugiej faktury.
 
@@ -41,7 +41,7 @@ Poniższe punkty to propozycje do wyboru. Nie zostały wdrożone.
 1. **Wyjaśnić odmowę w UI.** Zacząć od rozbieżności kwoty. Pokazać użytkownikowi kwotę z jego polecenia i z jego faktury oraz poprosić o nową dyspozycję. Test powinien potwierdzić brak oczekującej zgody i zmian salda.
 2. **Pokazać przebieg decyzji na żywo.** Oprzeć statusy na rzeczywistych zdarzeniach audytu. Odróżnić blokadę, oczekiwanie na zgodę, wykonanie i wycofanie. Nie wyświetlać surowych danych ani promptów.
 3. **Zmierzyć skuteczność weryfikatora.** Przygotować polskie pary próśb z negacją, warunkiem, brakującą kwotą i zmianą odbiorcy. Porównać błędne zgody i odmowy dla obecnej konfiguracji oraz innego modelu. Bielik z Pirate Face pozostaje kandydatem do osobnego eksperymentu.
-4. **Przed użyciem prawdziwych danych** wdrożyć drugi składnik uwierzytelniania, HTTPS, wygasanie sesji i rotację kluczy. Logowanie hasłem i szyfrowanie w spoczynku już działają. Otwarte luki są w [docs/challenge.md](docs/challenge.md). Przed przeniesieniem zmian z `server-next/` sprawdzić zgodność przepływu zgody, migrację i odtworzenie bazy.
+4. **Przed użyciem prawdziwych danych** wdrożyć drugi składnik uwierzytelniania, HTTPS, wygasanie sesji i rotację kluczy. Logowanie hasłem i szyfrowanie w spoczynku już działają. Produkt nie ma zapasowej ścieżki, gdy konto modelu jest niedostępne: czat odpowiada HTTP 503 i nie proponuje żadnego działania (odmowa domyślna). Otwarte luki są w [docs/challenge.md](docs/challenge.md). Przed przeniesieniem zmian z `server-next/` sprawdzić zgodność przepływu zgody, migrację i odtworzenie bazy.
 
 ## Konkurs i materiały
 
