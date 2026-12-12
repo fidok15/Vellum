@@ -126,13 +126,19 @@ function modelView(text) {
 }
 
 const ROLE_KIND = { user: 'user', assistant: 'agent', event: 'event' };
+// The live consent panel holds the instruction; the thread keeps only what was prepared.
+const PROPOSAL_ASK = /\s*Potwierdź (albo anuluj przyciskiem|ją w panelu|wysyłkę w panelu)[^]*$/;
+const PROPOSAL_LABEL = 'Przygotowano operację';
 async function loadThread(live) {
   const thread = await api.history();
   if (!live()) return;
   lastDay = '';
   $('messages').replaceChildren();
   for (const m of thread) {
-    addMessage(ROLE_KIND[m.role] ?? 'agent', m.text, { at: m.created_at, extra: m.model_view ? modelView(m.model_view) : undefined });
+    const proposal = m.role === 'assistant' && PROPOSAL_ASK.test(m.text);
+    const item = addMessage(ROLE_KIND[m.role] ?? 'agent', proposal ? m.text.replace(PROPOSAL_ASK, '') : m.text,
+      { at: m.created_at, label: proposal ? PROPOSAL_LABEL : undefined, extra: m.model_view ? modelView(m.model_view) : undefined });
+    if (proposal) item.dataset.outcome = 'pending';
   }
 }
 
@@ -262,6 +268,13 @@ function invoiceGroups(rows) {
     ...group('Opłacone', rows.filter(x => x.status !== 'unpaid'), 'Brak opłaconych faktur.')];
 }
 
+function showInvoices(rows) {
+  const unpaid = rows.filter(x => x.status === 'unpaid');
+  setCount('count-invoices', unpaid.length);
+  $('chip-pay').hidden = !unpaid.length;
+  $('chip-pay').textContent = unpaid.length ? `Zapłać fakturę ${unpaid[0].number}` : '';
+}
+
 function setCount(id, n) {
   $(id).hidden = !n;
   $(id).textContent = n ? String(n) : '';
@@ -272,7 +285,7 @@ async function loadList(id, live) {
   try {
     const rows = await request();
     if (!live()) return;
-    if (id === 'invoices') setCount('count-invoices', rows.filter(x => x.status === 'unpaid').length);
+    if (id === 'invoices') showInvoices(rows);
     if (id === 'emails') setCount('count-inbox', rows.length);
     if (id === 'invoices') return $(id).replaceChildren(...invoiceGroups(rows));
     $(id).replaceChildren(...(rows.length ? rows.map(render) : [el('li', { className: 'note', textContent: empty })]));
@@ -295,7 +308,7 @@ async function refresh(live) {
   await Promise.all([loadTab(tab, live), ...['invoices', 'emails'].filter(id => !(tabLists[tab] ?? []).includes(id)).map(async id => {
     const rows = await lists[id][0]().catch(() => null);
     if (!rows || !live()) return;
-    setCount(id === 'invoices' ? 'count-invoices' : 'count-inbox', id === 'invoices' ? rows.filter(x => x.status === 'unpaid').length : rows.length);
+    if (id === 'invoices') showInvoices(rows); else setCount('count-inbox', rows.length);
   })]);
 }
 
@@ -324,10 +337,13 @@ function send(text) {
     if (typeof result.message_display === 'string') text_.textContent = result.message_display;
     if (result.model_redacted && result.model_view) bubble.insertBefore(modelView(result.model_view), bubble.querySelector('.msg-time'));
     const outcome = result.pending_action ? 'pending' : result.outcome === 'refused' ? 'refused' : 'answer';
-    const labels = { pending: 'Przygotowane · czeka na Twoją decyzję poniżej', refused: 'Odmowa · nic nie zostało zmienione' };
-    const extra = outcome === 'refused'
-      ? el('p', { className: 'next', textContent: 'Co możesz zrobić: popraw prośbę (podaj numer faktury albo kontakt z listy) i wyślij ją jeszcze raz.' }) : undefined;
-    addMessage('agent', result.reply, { label: labels[outcome], extra }).dataset.outcome = outcome;
+    const labels = { pending: PROPOSAL_LABEL, refused: 'Odmowa · nic nie zostało zmienione' };
+    const broke = /Saldo nie wystarcza/.test(result.reply);
+    const extra = outcome !== 'refused' ? undefined : broke
+      ? el('button', { type: 'button', className: 'link', textContent: 'Sprawdź saldo w Faktury' })
+      : el('p', { className: 'next', textContent: 'Co możesz zrobić: popraw prośbę (podaj numer faktury albo kontakt z listy) i wyślij ją jeszcze raz.' });
+    if (broke) extra.addEventListener('click', () => goTo('invoices'));
+    addMessage('agent', result.reply.replace(PROPOSAL_ASK, ''), { label: labels[outcome], extra }).dataset.outcome = outcome;
     pending = result.pending_action ?? null;
     step = 'Odświeżam dane…';
     await refresh(live);
@@ -337,6 +353,7 @@ function send(text) {
 function decide(confirmed) {
   if (!pending) return;
   const { id, kind } = pending;
+  setTab('chat');
   return run(async (live) => {
     step = confirmed ? 'Wykonuję zatwierdzone działanie…' : 'Odrzucam działanie…';
     try {
