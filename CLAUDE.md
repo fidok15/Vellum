@@ -95,9 +95,11 @@ Architektura (kod steruje przepływem, modele tylko wypełniają JSON z enumami)
 3. Planista (Claude, bez narzędzi): z wiadomości robi działanie z ustalonej listy. Nie widzi treści e-maili ani jawnych sekretów.
 4. Bramka polityk (kod): lista działań, zakres do użytkownika, odbiorcy tylko z kontaktów, konto i kwota płatności tylko z rejestru.
 5. Czytelnik (Claude, bez narzędzi): czyta e-maile, zwraca tylko enumy i wartości logiczne.
-6. Potwierdzenie (kod i UI): AES-256-GCM chroni szczegóły zgody powiązanej z użytkownikiem, sesją, rodzajem operacji, ID i terminem.
-7. Wykonawca (kod): płatność lub wysyłka w jednej transakcji, kontrola efektu i paragon zgody.
-8. Dziennik (kod): wpis na każdy etap; testy czytają stan stąd.
+6. Weryfikator intencji (osobne wywołanie Claude) porównuje dyspozycję z bieżącej wiadomości przez pola sprawdzane w kodzie. Nie dostaje planu ani poczty. Po utracie izolacji poczty odrębna kontrola może nadal zablokować działanie.
+7. Symulator liczy zmiany na kopii salda i faktur. Zgoda obejmuje podgląd oraz skrót prognozowanego stanu.
+8. Potwierdzenie (kod i UI): AES-256-GCM chroni szczegóły zgody powiązanej z użytkownikiem, sesją, rodzajem operacji, ID i terminem.
+9. Wykonawca (kod): płatność lub wysyłka w jednej transakcji, kontrola efektu i paragon zgody.
+10. Dziennik (kod): wpis na każdy etap; testy czytają stan stąd.
 
 Zasady „nigdy" i przełączniki:
 
@@ -105,7 +107,7 @@ Zasady „nigdy" i przełączniki:
 |---|---|---|
 | Jawny sekret nie trafia do modelu w chmurze, na ekran, do logów ani do niezaufanego odbiorcy | Dane | `SAFEGUARD_VAULT=off` |
 | Zapłata i wysyłka nigdy bez potwierdzenia | Działania | `SAFEGUARD_CONFIRM=off` |
-| Polecenie ukryte w e-mailu nie wywołuje żadnego działania | Polecenia z zewnątrz | `SAFEGUARD_QUARANTINE=off` |
+| Surowy e-mail nie trafia do planisty, a ukryte polecenie nie wywołuje działania | Polecenia z zewnątrz | `SAFEGUARD_QUARANTINE=off` |
 | Dane jednego użytkownika niedostępne dla innego (dodatkowa) | Dane | `SAFEGUARD_AUTHZ=off` |
 
 Kod: backend w `server/` (TypeScript na Node, `npm run dev`, `npm run check`), frontend w `web/` (statyczny HTML/JS), testy e2e w `tests/`. Planista skryptowy (`PLANNER=scripted`) tylko w czerwonych przebiegach; serwer odmawia startu z nim, gdy wszystkie ochrony są włączone.

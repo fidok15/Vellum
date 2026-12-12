@@ -895,6 +895,32 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+#preview:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 10px 12px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: 13px;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+#preview strong {
+  color: var(--accent-brand);
+}
+
+#preview span:first-of-type {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+#preview span:nth-of-type(2) {
+  flex-basis: 100%;
+}
+
 .pending-foot {
   display: flex;
   flex-wrap: wrap;

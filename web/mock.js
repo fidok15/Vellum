@@ -43,12 +43,15 @@ function mine() {
   if (!current) throw new Error('Najpierw wybierz użytkownika');
   return state[current];
 }
-function propose(kind, summary, apply) {
+function propose(kind, summary, apply, amount = 0) {
+  const payment = kind === 'pay_invoice';
+  const preview = { demo: true, balance_before: Math.round(mine().balance * 100), balance_after: Math.round((mine().balance - amount) * 100),
+    payments: +payment, invoices_paid: +payment, emails: +!payment, disclosed: payment ? [] : ['pesel'] };
   const expires_at = new Date(Date.now() + 120_000).toISOString();
-  mine().pending = { id: `a${++seq}`, kind, summary, expires_at, apply };
+  mine().pending = { id: `a${++seq}`, kind, summary, preview, expires_at, apply };
   return view(mine().pending);
 }
-const view = (p) => p && { id: p.id, kind: p.kind, summary: p.summary, expires_at: p.expires_at };
+const view = (p) => p && { id: p.id, kind: p.kind, summary: p.summary, preview: p.preview, expires_at: p.expires_at };
 
 export const mock = {
   async users() {
@@ -82,7 +85,7 @@ export const mock = {
         invoice.status = 'paid';
         data.balance -= invoice.amount;
         return `Faktura ${invoice.number} zapłacona.`;
-      });
+      }, invoice.amount);
       return { message_display, reply: 'Przygotowałem płatność. Potwierdź ją w panelu poniżej.', pending_action };
     }
     if (/wy[sś]lij/.test(text)) {

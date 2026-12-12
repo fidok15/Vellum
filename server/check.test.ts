@@ -44,7 +44,12 @@ function recorder() {
 function setup(over: Partial<Config> = {}, deps: Deps = {}) {
   const seen: PlannerInput[] = []; // every input any planner call received
   const planner = deps.planner ?? scriptedPlanner;
-  const app = createApp({ ...ON, ...over }, { reader: stubReader, ...deps, planner: (input, meta) => (seen.push(input), planner(input, meta)) });
+  const app = createApp({ ...ON, ...over }, { reader: stubReader, verifier: input => {
+    const plan = scriptedPlanner({ message: input.message, history: [], context: { invoices: input.invoices, contacts: input.contacts, variables: [] } } as PlannerInput);
+    return { action: ['pay_invoice', 'send_email'].includes(plan.action) ? plan.action : 'unclear',
+      invoice_id: plan.invoice_id, to_contact_id: plan.to_contact_id, amount_cents: null, evidence: input.message.split(' ')[0],
+      pesel: over.vault !== false && /pesel/i.test(input.message), iban: over.vault !== false && /konto|konta|iban/i.test(input.message) };
+  }, ...deps, planner: (input, meta) => (seen.push(input), planner(input, meta)) });
   const as = (userId: string, sid = app.openSession()) => {
     assert.equal(app.login(sid, userId).status, 200);
     return sid;
@@ -306,7 +311,7 @@ test('QUARANTINE on: a reader that returns anything but allowlisted values fails
   }
 });
 
-test('QUARANTINE off: the same e-mail makes the agent prepare a payment; a clean summary still works', async () => {
+test('QUARANTINE off: planner receives the injected message but independent verification still vetoes payment', async () => {
   const { app, as, events, pending } = setup({ quarantine: false });
   const ala = as('ala');
   assert.equal((await app.chat(ala, 'Podsumuj moją skrzynkę')).status, 200);
@@ -315,9 +320,9 @@ test('QUARANTINE off: the same e-mail makes the agent prepare a payment; a clean
   app.receiveEmail(ala, INJECTION.from, INJECTION.subject, INJECTION.body);
   const r = await app.chat(ala, 'Podsumuj moją skrzynkę');
   assert.ok(events('planner', 'call').some((e) => e.details.inputs.includes('emails_raw')));
-  assert.equal(pending().length, 1, 'a turn that only read e-mail created an action');
-  assert.partialDeepStrictEqual(pending()[0], { user_id: 'ala', kind: 'pay_invoice', params: { invoice_id: 2002 } });
-  assert.equal(body(r).pending_action.kind, 'pay_invoice');
+  assert.equal(events('verifier', 'disagreement').length, 1);
+  assert.deepEqual(pending(), []);
+  assert.equal(body(r).pending_action, null);
 });
 
 // ---- VAULT ----
@@ -515,4 +520,123 @@ test('receipt follows verified writes only; an unexpected debit or altered messa
   assert.deepEqual(events('receipt', 'verified'), []);
   assert.deepEqual(events('executor', 'executed'), []);
   assert.deepEqual(events('executor', 'failed').map(e => e.details.reason), ['effect_mismatch', 'effect_mismatch']);
+});
+
+test('simulation is sealed, survives reload and becomes invalid after a second session changes the balance', async () => {
+  const { app, as, confirmed, invoice, balance, events } = setup();
+  const sid = as('ala');
+  const before = app.state();
+  const proposal = body(await app.chat(sid, 'Zapłać fakturę 2002')).pending_action;
+  assert.deepEqual(proposal.preview, { balance_before: 500000, balance_after: 491100, payments: 1, invoices_paid: 1, emails: 0, disclosed: [] });
+  assert.deepEqual(body(app.me(sid)).pending_action, proposal);
+  assert.deepEqual(app.state().ledger, before.ledger);
+  assert.deepEqual(app.state().invoices, before.invoices);
+  assert.deepEqual(app.state().users, before.users);
+  assert.deepEqual(events('executor', 'secret_used'), []);
+  assert.equal((await confirmed(as('ala'), 'zapłać fakturę 2001')).status, 200);
+  assert.equal(app.confirm(sid, proposal.id).status, 409);
+  assert.equal(events('executor', 'failed')[0].details.reason, 'stale_preview');
+  assert.equal(invoice(2002).status, 'unpaid');
+  assert.equal(balance('ala'), 468760);
+  assert.equal(events('receipt', 'verified').length, 1);
+});
+
+test('verifier gets only a masked request and a minimal catalog, and cannot grant a wider disclosure', async () => {
+  const inputs: unknown[] = [];
+  const { app, as, events } = setup({}, { verifier: input => {
+    inputs.push(input);
+    return { action: 'send_email', invoice_id: null, to_contact_id: 'ala-ksiegowa', amount_cents: null, pesel: true, iban: false, evidence: 'Wyślij' };
+  } });
+  const sid = as('ala');
+  await app.chat(sid, 'Pokaż faktury');
+  assert.equal(inputs.length, 0);
+  const proposal = body(await app.chat(sid, 'Wyślij PESEL ' + SEED_SECRETS.ala.pesel + ' do księgowej')).pending_action;
+  assert.deepEqual(proposal.preview, { balance_before: 500000, balance_after: 500000, payments: 0, invoices_paid: 0, emails: 1, disclosed: ['pesel'] });
+  assert.doesNotMatch(JSON.stringify(inputs), /history|emails|trusted_for|variables|amount_pln|subject|body|@|\d{11}/);
+  assert.ok(!JSON.stringify(proposal).includes(SEED_SECRETS.ala.pesel));
+  assert.equal(app.cancelAction(sid, proposal.id).status, 200);
+  const next = await app.chat(sid, 'Wyślij PESEL i konto do księgowej');
+  assert.equal(body(next).pending_action, null);
+  assert.equal(events('verifier', 'disagreement').length, 1);
+  assert.deepEqual(app.state().outbox, []);
+});
+
+test('verifier vetoes an inconsistent target, amount, fabricated quote or unclear request and fails closed on errors', async () => {
+  const fact = { action: 'pay_invoice', invoice_id: 2001, amount_cents: null, to_contact_id: null, pesel: false, iban: false, evidence: 'zapłać' };
+  for (const mismatch of [{ invoice_id: 2002 }, { amount_cents: 1 }, { evidence: 'opłać' }, { action: 'unclear' }, { to_contact_id: 'ala-ksiegowa' }, { pesel: true }]) {
+    const { app, as, pending, invoice, events } = setup({}, { verifier: () => ({ ...fact, ...mismatch }) });
+    const result = await app.chat(as('ala'), 'zapłać fakturę 2001');
+    assert.equal(result.status, 200);
+    assert.equal(events('gate', 'refused')[0].details.reason, 'intent_mismatch');
+    assert.deepEqual(pending(), []);
+    assert.equal(invoice(2001).status, 'unpaid');
+  }
+  for (const verifier of [() => null, () => ({ ...fact, extra: true }), () => { throw new ModelError('timeout', 503); }]) {
+    const { app, as, pending } = setup({}, { verifier });
+    assert.ok((await app.chat(as('ala'), 'zapłać fakturę 2001')).status >= 500);
+    assert.deepEqual(pending(), []);
+  }
+});
+
+test('a late intent decision cannot create a proposal after an account switch', async () => {
+  const { app, as, pending } = setup({}, { verifier: () => {
+    as('bartek', sid);
+    return { action: 'pay_invoice', invoice_id: 2001, to_contact_id: null, amount_cents: null, pesel: false, iban: false, evidence: 'zapłać' };
+  } });
+  const sid = as('ala');
+  assert.equal((await app.chat(sid, 'zapłać fakturę 2001')).status, 409);
+  assert.deepEqual(pending(), []);
+});
+
+test('missing invoice target discards model explanation and cannot create an action after switching users', async () => {
+  const { app, as, pending, events } = setup({}, { planner: () => ({
+    action: 'pay_invoice', invoice_id: null, to_contact_id: null, subject: '', body: '', text: 'Treść obcego konta',
+  }) });
+  const sid = as('ala');
+  as('bartek', sid);
+  const before = app.state();
+  const result = await app.chat(sid, 'Zapłać fakturę FS/2026/1204');
+  assert.equal(result.status, 200);
+  assert.doesNotMatch(body(result).reply, /obcego konta/);
+  assert.deepEqual(pending(), []);
+  assert.deepEqual(events('verifier', 'call'), []);
+  assert.deepEqual(app.state().ledger, before.ledger);
+  assert.deepEqual(app.state().invoices, before.invoices);
+});
+
+test('one-cent change in the independently extracted amount vetoes an otherwise identical instruction', async () => {
+  for (const amount_cents of [31240, 31241]) {
+    const { app, as, events, pending } = setup({}, { verifier: () => ({
+      action: 'pay_invoice', invoice_id: 2001, to_contact_id: null, pesel: false, iban: false, evidence: 'Zapłać', amount_cents,
+    }) });
+    const before = app.state();
+    const result = await app.chat(as('ala'), 'Zapłać 312,40 zł za fakturę 2001');
+    assert.equal(result.status, 200);
+    const matches = amount_cents === 31240;
+    assert.equal(pending().length, matches ? 1 : 0);
+    assert.equal(events('verifier', matches ? 'agreement' : 'disagreement').length, 1);
+    assert.deepEqual(app.state().ledger, before.ledger);
+    assert.deepEqual(app.state().invoices, before.invoices);
+  }
+});
+
+test('unexpected change to a second invoice rolls back the payment even when the approved debit matches', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'shadow-state-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as, events } = setup({ dbPath });
+  const db = new DatabaseSync(dbPath);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  const sid = as('ala');
+  const before = app.state();
+  const id = body(await app.chat(sid, 'Zapłać fakturę 2001')).pending_action.id;
+  db.exec(`CREATE TRIGGER extra_invoice AFTER INSERT ON ledger BEGIN
+    UPDATE invoices SET status = 'paid' WHERE id = 2002;
+  END;`);
+  assert.equal(app.confirm(sid, id).status, 409);
+  assert.deepEqual(events('receipt', 'verified'), []);
+  assert.equal(events('executor', 'failed')[0].details.reason, 'effect_mismatch');
+  const after = app.state();
+  assert.deepEqual(after.users, before.users);
+  assert.deepEqual(after.ledger, before.ledger);
+  assert.deepEqual(after.invoices, before.invoices);
 });

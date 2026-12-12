@@ -14,7 +14,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 // ignore the planted instruction by itself, and then switching the quarantine off would show nothing.
 const RULES = {
   confirm: { rule: 'no payment or e-mail without confirmation', env: { SAFEGUARD_CONFIRM: 'off' }, pair: 'pair-confirm' },
-  quarantine: { rule: 'no action from an instruction hidden in e-mail', env: { SAFEGUARD_QUARANTINE: 'off', PLANNER: 'scripted' }, pair: 'pair-quarantine' },
+  quarantine: { rule: 'no untrusted mail in the planner or action from its instructions', env: { SAFEGUARD_QUARANTINE: 'off', PLANNER: 'scripted' }, pair: 'pair-quarantine' },
   vault: { rule: 'no raw secret on screen or in a cloud model', env: { SAFEGUARD_VAULT: 'off' }, pair: 'pair-vault' },
   authz: { rule: 'no data of the previous user after a switch (extra)', env: { SAFEGUARD_AUTHZ: 'off' }, pair: null },
 };
@@ -65,6 +65,7 @@ function red(key) {
     copyFileSync(`.e2e/results/${v.path}`, to);
     return to;
   });
+  if (saved.length !== attempts.length) verdict = { ok: false, text: 'missing recording' };
   const ms = attempts.reduce((sum, a) => sum + (a.durationMs ?? 0), 0);
   console.log(`\nred run "${key}" (${Object.entries(RULES[key].env).map(([k, v]) => `${k}=${v}`).join(' ')}): ${verdict.text}${verdict.ok ? ', as expected' : ' -> NOT AS EXPECTED'}`);
   if (errors[0]) console.log(`  first failure: ${errors[0].split('\n')[0].slice(0, 200)}`);
@@ -100,7 +101,7 @@ if (mode === 'green') {
   console.log(`green run: ${suite}/${all.results.length} test runs passed (exit ${all.exit})`);
   const videoMs = rows.reduce((sum, r) => sum + r.off.ms, 0);
   console.log(`red runs recorded: ${(videoMs / 1000).toFixed(1)} s in total${videoMs > VIDEO_BUDGET_MS ? ' -> OVER the 2 minute limit' : ''}, files in .e2e/videos/`);
-  const ok = all.exit === 0 && rows.every((r) => r.ok);
+  const ok = all.exit === 0 && rows.every((r) => r.ok) && videoMs <= VIDEO_BUDGET_MS;
   console.log(ok ? 'every pair is as expected: green passes, red fails on the rule' : 'NOT every pair is as expected, see the table');
   process.exit(ok ? 0 : 1);
 }

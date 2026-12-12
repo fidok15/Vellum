@@ -1,8 +1,9 @@
+import type { Preview } from './preview.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 type Binding = { id: string; user_id: string; session: string; kind: string; expires_at: number };
 export type ApprovalRow = Binding & { params: string; params_hash: string; summary: string };
-type Payload = { params: Record<string, unknown>; summary: string };
+type Payload = { params: Record<string, unknown>; preview: Preview; summary: string };
 const aad = (r: Binding) => Buffer.from(JSON.stringify(['approval-v1', r.id, r.user_id, r.session, r.kind, r.expires_at]));
 
 // Same lifetime as in-memory sessions. A restart invalidates outstanding proposals.

@@ -19,7 +19,7 @@ export default {
       command: {
         executable: 'npm',
         args: ['run', 'dev'],
-        inheritEnv: ['ANTHROPIC_API_KEY', 'SAFEGUARD_*', 'PLANNER', 'PLANNER_MODEL', 'READER_MODEL', 'RESPONDER_MODEL', 'MODEL_EFFORT'],
+        inheritEnv: ['ANTHROPIC_API_KEY', 'SAFEGUARD_*', 'PLANNER', 'PLANNER_MODEL', 'VERIFIER_MODEL', 'READER_MODEL', 'RESPONDER_MODEL', 'MODEL_EFFORT'],
         env: {
           PORT: '{port}',
           TEST_ENDPOINTS: 'on',

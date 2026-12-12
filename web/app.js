@@ -37,6 +37,20 @@ function sync() {
   $('status').textContent = busy > 0 ? 'Asystent pracuje…' : 'Asystent gotowy';
   $('pending').hidden = pending === null;
   $('pending-summary').textContent = pending?.summary ?? '';
+  const preview = pending?.preview;
+  $('preview').hidden = !preview;
+  if (preview) {
+    const amount = cents => money.format(cents / 100);
+    const scope = preview.disclosed.map(key => vaultLabels[key]).join(', ') || 'brak';
+    const effect = preview.payments
+      ? `${amount(preview.balance_before)} → ${amount(preview.balance_after)}`
+      : 'Saldo bez zmian';
+    $('preview').replaceChildren(
+      el('strong', { textContent: preview.demo ? 'Symulacja demonstracyjna' : 'Symulacja · zgodna z poleceniem' }),
+      el('span', { textContent: effect }),
+      el('span', { textContent: `Przelewy: ${preview.payments} · Opłacone faktury: ${preview.invoices_paid} · E-maile: ${preview.emails}` }),
+      el('span', { textContent: `Dane dla odbiorcy z sejfu: ${scope}` }));
+  } else $('preview').replaceChildren();
   $('pending-expires').textContent = dateText(pending?.expires_at, times, 'Ważne do ');
   $('current-user').textContent = user?.name ?? 'Niezalogowany';
   $('balance').textContent = user ? money.format(user.balance) : '';
