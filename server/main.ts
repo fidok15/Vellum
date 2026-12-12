@@ -75,6 +75,7 @@ async function serveStatic(pathname: string, res: http.ServerResponse) {
   res.end(data);
 }
 
+const port = Number(process.env.PORT ?? 3000);
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   const method = req.method ?? 'GET';
@@ -84,6 +85,8 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify(body));
   };
   try {
+    // DNS rebinding: a page on another name that resolves to 127.0.0.1 would otherwise count as same-origin.
+    if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`) return json(421, { error: 'Nieznany host.' });
     const url = new URL(req.url ?? '/', 'http://localhost');
     pathname = decodeURIComponent(url.pathname);
     if (!pathname.startsWith('/api/')) {
@@ -107,11 +110,12 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(status, { error: status === 404 ? 'Nie znaleziono.' : status === 500 ? 'Błąd serwera.' : 'Nieprawidłowe żądanie.' });
   } finally {
     // Method, path and status only: no bodies, no query strings, no cookies, no action ids.
-    console.log(`${method} ${pathname.replace(/\/actions\/[\w-]+\//, '/actions/:id/')} ${res.statusCode} ${Date.now() - started}ms`);
+    // A decoded control character (%0a, %00) is written back percent-encoded, so a path cannot start a log line of its own.
+    const logged = pathname.replace(/\/actions\/[\w-]+\//, '/actions/:id/').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, encodeURIComponent);
+    console.log(`${method} ${logged} ${res.statusCode} ${Date.now() - started}ms`);
   }
 });
 
-const port = Number(process.env.PORT ?? 3000);
 server.listen(port, '127.0.0.1', () => {
   const state = (on: boolean) => (on ? 'on' : 'OFF');
   console.log(`Asystent działa na http://127.0.0.1:${port}`);
