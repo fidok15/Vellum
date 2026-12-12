@@ -1833,4 +1833,12 @@ textarea {
   .account .btn {
     padding-inline: 6px;
   }
+
+  #switch-label {
+    display: none;
+  }
+
+  #switch::after {
+    content: attr(data-short);
+  }
 }

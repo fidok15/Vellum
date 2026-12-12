@@ -45,6 +45,7 @@
       <div id="login-view" class="view">
         <form id="login" method="post" class="sheet" aria-labelledby="login-title">
           <h2 id="login-title">Zaloguj się do Vellum</h2>
+          <p class="hint">Demo na zmyślonych danych. Płatności i poczta są tylko symulowane.</p>
           <div class="fields">
             <label class="wide">Login <input id="username" name="user_id" type="text" autocomplete="username" autocapitalize="none" required></label>
             <label class="wide">Hasło <input id="password" name="password" type="password" autocomplete="current-password" required></label>
@@ -66,7 +67,7 @@
         </div>
         <div id="welcome" class="greeting">
           <h1>Dzień dobry. <span>Co dziś załatwiamy?</span></h1>
-          <p>Asystent streszcza pocztę, pokazuje faktury, płaci je i wysyła e‑maile do Twoich kontaktów. Płatność i wysyłka czekają na Twoje kliknięcie „Potwierdź”.</p>
+          <p>Asystent streszcza pocztę, pokazuje faktury, płaci je i wysyła e‑maile do Twoich kontaktów. Płatność i wysyłka czekają na Twoje kliknięcie „Potwierdź”. To demo: dane są zmyślone, a płatności i poczta symulowane.</p>
           <p class="hint">Wybierz przykład, aby wpisać go w pole poniżej, albo napisz własną prośbę.</p>
           <div class="chips">
             <button type="button" class="chip needs-idle">Streść moją pocztę</button>
@@ -123,7 +124,7 @@
       </section>
 
       <section id="panel-vault" class="view" role="tabpanel" aria-labelledby="tab-vault" tabindex="0" hidden>
-        <p class="lead">Twoje dane wrażliwe i osoby, którym wolno je dostać.</p>
+        <p class="lead">Twoje dane wrażliwe i kto może otrzymać Twoje dane.</p>
         <div class="sheet">
           <h2>Sejf</h2>
           <p class="hint">Każda dana z sejfu ma trzy postacie:</p>
@@ -311,7 +312,7 @@
     <footer class="desk">
       <div class="dock">
         <section id="pending" class="pending" data-testid="pending-panel" aria-labelledby="pending-title" hidden>
-          <h2 id="pending-title">Działanie czeka na Twoją decyzję</h2>
+          <h2 id="pending-title" tabindex="-1">Działanie czeka na Twoją decyzję</h2>
           <p id="pending-summary" data-testid="pending-summary"></p>
           <div id="preview" data-testid="simulation" hidden></div>
           <ul id="pending-data" class="pending-data" hidden></ul>
