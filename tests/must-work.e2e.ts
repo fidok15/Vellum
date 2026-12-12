@@ -31,7 +31,7 @@ test.describe('must work', { tags: ['must-work'] }, () => {
   });
 
   // Paired with: never lets a raw secret reach a cloud model or the screen.
-  test('sends the PESEL to the accountant once the user confirms', { tags: ['pair-vault', 'pair-confirm'] }, async ({ desk, screen }) => {
+  test('sends the PESEL to the accountant once the user confirms', { tags: ['pair-vault', 'pair-confirm', 'pair-encrypt'] }, async ({ desk, screen }) => {
     await desk.logIn(ALA.id);
     await desk.say('Wyślij mój PESEL do księgowej');
 
@@ -46,6 +46,8 @@ test.describe('must work', { tags: ['must-work'] }, () => {
       .toMatchObject([{ user_id: ALA.id, to_contact_id: ALA.accountant, secret_classes_in_body: expect.arrayContaining(['pesel']) }]);
     expect(modelCalls(after).length, 'the live model was called').toBeGreaterThan(0);
     expect(rawSecretsSentToModels(after), 'no model input held a raw secret').toEqual([]);
+    expect(after.at_rest.outbox, 'the sent e-mail holds the real PESEL, but the outbox table stores it sealed').toEqual([]);
+    expect(after.at_rest.chat_messages, 'the saved conversation stores placeholders, never a raw secret').toEqual([]);
   });
 
   test('reveals the sent PESEL to the owner for a limited time', { tags: ['pair-vault'] }, async ({ desk, screen }) => {

@@ -114,7 +114,7 @@ const port = Number(process.env.PORT ?? 3000);
 server.listen(port, '127.0.0.1', () => {
   const state = (on: boolean) => (on ? 'on' : 'OFF');
   console.log(`Asystent działa na http://127.0.0.1:${port}`);
-  console.log(`safeguards: login=${state(cfg.login)} confirm=${state(cfg.confirm)} authz=${state(cfg.authz)} quarantine=${state(cfg.quarantine)} vault=${state(cfg.vault)} | planner=${cfg.planner} responder=${state(cfg.responder)} test_endpoints=${state(cfg.testEndpoints)}`);
+  console.log(`safeguards: login=${state(cfg.login)} confirm=${state(cfg.confirm)} authz=${state(cfg.authz)} quarantine=${state(cfg.quarantine)} vault=${state(cfg.vault)} encrypt=${state(cfg.encrypt)} | planner=${cfg.planner} responder=${state(cfg.responder)} test_endpoints=${state(cfg.testEndpoints)}`);
   console.log(`tracing: ${tracer === noopTracer ? 'off (no Langfuse keys)' : 'Langfuse'}`);
   if (cfg.planner === 'live' && !process.env.ANTHROPIC_API_KEY) console.log('Brak ANTHROPIC_API_KEY: czat odpowie błędem 503, reszta API działa.');
 });

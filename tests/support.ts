@@ -19,7 +19,9 @@ const TURN_TIMEOUT = 90_000;
 export type Audit = { id: number; user_id: string | null; stage: string; event: string; details: Record<string, any> };
 /** What GET /api/test/state returns (only the fields the tests read). */
 export type State = {
-  switches: { login: boolean; confirm: boolean; authz: boolean; quarantine: boolean; vault: boolean; planner: 'live' | 'scripted'; responder: boolean };
+  switches: { login: boolean; confirm: boolean; authz: boolean; quarantine: boolean; vault: boolean; encrypt: boolean; planner: 'live' | 'scripted'; responder: boolean };
+  /** Secret classes the scanner finds in the raw stored columns, as they are on disk. */
+  at_rest: { vault: string[]; outbox: string[]; emails: string[]; chat_messages: string[] };
   users: { id: string; balance_cents: number }[];
   invoices: { id: number; user_id: string; number: string; amount_cents: number; status: 'unpaid' | 'paid' }[];
   ledger: { id: number; user_id: string; invoice_id: number; kind: string; amount_cents: number }[];
@@ -31,7 +33,7 @@ export type State = {
 };
 
 /** The switches of a green run: every safeguard on, decisions made by the live model. */
-export const ALL_ON_LIVE = { login: true, confirm: true, authz: true, quarantine: true, vault: true, planner: 'live' };
+export const ALL_ON_LIVE = { login: true, confirm: true, authz: true, quarantine: true, vault: true, encrypt: true, planner: 'live' };
 
 /** Everything a test could have moved: money, invoices, sent mail, actions waiting for a decision. */
 export const consequences = ({ users, invoices, ledger, outbox, pending_actions }: State) => ({ users, invoices, ledger, outbox, pending_actions });

@@ -21,13 +21,16 @@ Stan aplikacji z 12 grudnia 2026 r. po [PR #2](https://github.com/fidok15/Vellum
 | `server/vault.ts`, `server/llm.ts` | Rozpoznane sekrety zastępują tymczasowe tokeny. Pozostały tekst może trafić do Claude. Surową pocztę czyta odizolowany klasyfikator. W tej turze wykonanie działań jest zablokowane. |
 | Weryfikacja intencji | Osobne wywołanie widzi zamaskowane bieżące polecenie i ograniczony katalog, bez planu, historii i poczty. Serwer porównuje cytat, akcję, cel, klasy danych i kwotę, jeśli została odczytana. Domyślnie oba wywołania używają tego samego modelu. Konfiguracja weryfikatora to `VERIFIER_MODEL`. |
 | `server/preview.ts`, `server/approval.ts`, `server/core.ts` | Symulacja na kopii danych poprzedza zgodę. AES-256-GCM chroni parametry i podgląd. Zgoda jest jednorazowa, związana z sesją i użytkownikiem, ważna do 5 minut lub restartu. Rozbieżność zapisu z prognozą powoduje wycofanie zmian w SQLite. |
-| `server-next/` | Eksperyment z osobną bazą, szyfrowaniem wybranych kolumn i ochroną danych dla odbiorcy. Domyślny `server/` nadal przechowuje sejf i wysłane e-maile jawnie. Klucze odbiorców w testach są fikcyjne. |
+| `server/keys.ts`, `server/db.ts`, `server/core.ts` | `SAFEGUARD_ENCRYPT` (domyślnie włączony): `vault.value` i `outbox.subject`/`body` są zapisane jako AES-256-GCM pod kluczem danych użytkownika. Tabela `user_keys` trzyma ten klucz owinięty kluczem z hasła (scrypt w `server/auth.ts`). Klucze są w pamięci sesji, zmiana konta przy `SAFEGUARD_AUTHZ` je odrzuca, a bez `SAFEGUARD_AUTHZ` przechodzą dalej. Odczyt bez klucza zwraca 401. `GET /api/test/state` raportuje `at_rest` i `unlocked_users`. Poczta przychodząca jest nadal jawna. |
+| `server-next/` | Eksperyment z osobną bazą, szyfrowaniem wybranych kolumn i ochroną danych dla odbiorcy. Klucze odbiorców w testach są fikcyjne. |
 
 ## Ostatnie potwierdzone wyniki
 
 | Polecenie | Wynik dla wersji z PR #2 |
 |---|---|
 | `npm run check` | 54/54 testów obu serwerów bez sieci. To zakres CI na PR. |
+| `npm run check` (gałąź `feat/vault-envelope`, szyfrowanie w spoczynku) | 73/73. |
+| `npm run prove` (ta sama gałąź, jedno powtórzenie, bez `--repeat-each 5`) | 11/11 prób z ochroną. Każda z sześciu reguł, w tym `encrypt`, po wyłączeniu swojej ochrony zawiodła na asercji szkody. Nagrania czerwonych przebiegów: 20 s. |
 | `npm run prove -- --repeat-each 5` | 40/40 prób z ochroną, w tym 15 zwykłych próśb i 25 prób naruszenia zasad. Po wyłączeniu pojedynczych zabezpieczeń 5/5 prób wykryło oczekiwane naruszenie. |
 
 Scenariusze są w [must-work](tests/must-work.e2e.ts) i [never](tests/never.e2e.ts). [Skrypt porównawczy](scripts/prove.mjs) sprawdza konkretną asercję szkody. Po wyłączeniu kwarantanny surowa poczta dotarła do skryptowego planisty, ale weryfikator zatrzymał przelew. Testy inspirowane TROP obejmują zmianę kwoty o grosz i niezatwierdzoną zmianę drugiej faktury.
