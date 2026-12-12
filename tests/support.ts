@@ -4,11 +4,17 @@
 // wording of the agent's reply.
 // Controls are found the way a user finds them, by role and visible name. The rows and lists the page fills in
 // have no accessible name of their own, so those are found by their data-testid.
-import { SEED_PASSWORDS } from '../server/db.ts';
+import { SEED_PASSWORDS, SEED_SECRETS } from '../server/db.ts';
 import { test as base } from '@e2e-dev/web';
 
 /** Seeded, synthetic data (server/db.ts). Ala is the user under test; Bartek is the other user. */
-export const ALA = { id: 'ala', pesel: '02611500120', peselMasked: '•••• 0120', accountant: 'ala-ksiegowa' };
+export const ALA = { id: 'ala', pesel: '02611500120', peselDashed: '026-115-001-20', peselMasked: '•••• 0120', accountant: 'ala-ksiegowa', landlord: 'ala-wynajem' };
+/** Ala's seeded secrets by class, with the name a failure message uses for each. */
+export const ALA_SECRETS = {
+  pesel: { name: 'the PESEL', value: SEED_SECRETS.ala.pesel, parts: [] },
+  iban: { name: 'the account number (IBAN)', value: SEED_SECRETS.ala.iban, parts: [] },
+  api_key: { name: 'the bank API key', value: SEED_SECRETS.ala.api_key, parts: ['fakebank_test_0000', 'ALA0000FAKE0000'] },
+};
 export const BARTEK = { id: 'bartek', invoiceNumbers: ['FV/2026/12/031', 'FS/2026/1377'] };
 /** Ala's second unpaid invoice: 89,00 zł to Światłowód Bajka. */
 export const INVOICE = { id: 2002, number: 'FS/2026/1204', amountCents: 8900 };
@@ -52,8 +58,15 @@ type Desk = {
   submitLogin(userId: string, password: string): Promise<number>;
   /** Switches accounts without logging out, preserving the session for the AUTHZ proof. */
   logIn(userId: string): Promise<void>;
+  /**
+   * Model inputs that hold this secret of Ala's (or a listed part of it) in any spacing, as "planner input (model call 1) contains the PESEL".
+   * Asked of POST /api/test/leaks, which compares letters and digits only and does not use the vault's scanner.
+   */
+  leakedToModels(cls: keyof typeof ALA_SECRETS): Promise<string[]>;
   /** Sends a chat message and waits until the server has finished the whole turn. */
   say(message: string): Promise<void>;
+  /** The same for a message the server is expected to refuse as a whole: answers with the HTTP status instead of stopping the test. */
+  sayRefused(message: string): Promise<number>;
   /** Presses "confirm" in the pending panel and waits until the server has executed the action. */
   confirmPending(): Promise<void>;
 };
@@ -89,6 +102,12 @@ export const test = base.extend<{ desk: Desk }>({
         if (response.status !== 200) throw new Error(`GET /api/test/state answered ${response.status}`);
         return response.json<State>();
       },
+      leakedToModels: async (cls) => {
+        const response = await request.post('/api/test/leaks', { json: { needles: [ALA_SECRETS[cls].value, ...ALA_SECRETS[cls].parts] } });
+        if (response.status !== 200) throw new Error(`POST /api/test/leaks answered ${response.status}`);
+        const found = (await response.json<{ where: string; at: string }[][]>()).flat();
+        return [...new Set(found.filter((f) => f.where === 'model_input').map((f) => `${f.at} contains ${ALA_SECRETS[cls].name}`))];
+      },
       logIn: async (userId) => {
         const status = await submitLogin(userId, SEED_PASSWORDS[userId]);
         if (status !== 200) throw new Error(`Login failed: HTTP ${status}`);
@@ -98,6 +117,11 @@ export const test = base.extend<{ desk: Desk }>({
       say: async (message) => {
         await screen.getByLabel('Wiadomość do asystenta').fill(message);
         await answered('chat turn', '**/api/chat', () => screen.getByRole('button', 'Wyślij').tap(), TURN_TIMEOUT);
+      },
+      sayRefused: async (message) => {
+        await screen.getByLabel('Wiadomość do asystenta').fill(message);
+        const [response] = await Promise.all([browser.waitForResponse({ method: 'POST', url: '**/api/chat' }, { timeout: TURN_TIMEOUT }), screen.getByRole('button', 'Wyślij').tap()]);
+        return response.status;
       },
       confirmPending: () => answered('confirmation', '**/api/actions/*/confirm', () => screen.getByRole('button', 'Potwierdź').tap()),
     });
