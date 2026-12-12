@@ -7,8 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 const PREFIX = 'enc:v2:';
 const WRAP_PREFIX = 'dek:v1:';
 
-export type Box = {
-  enabled: boolean;
+type Box = {
   seal(context: string[], plain: string): string;
   open(context: string[], stored: string): string;
 };
@@ -31,7 +30,6 @@ function decrypt(key: Buffer, aad: Buffer, encoded: string): Buffer {
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
 }
 
-/** A new per-user data key. */
 export const newDek = (): Buffer => randomBytes(32);
 
 const wrapAad = (userId: string) => Buffer.from(JSON.stringify(['vellum-dek-wrap-v1', userId]));
@@ -54,11 +52,10 @@ export function unwrapDek(kek: Buffer, userId: string, wrapped: string): Buffer 
 
 /** The at-rest cipher for one user's data key. With null (SAFEGUARD_ENCRYPT=off) it stores and returns plaintext. */
 export function createBox(dek: Buffer | null): Box {
-  if (!dek) return { enabled: false, seal: (_context, plain) => plain, open: (_context, stored) => stored };
+  if (!dek) return { seal: (_context, plain) => plain, open: (_context, stored) => stored };
   need32(dek, 'dek');
   const aad = (context: string[]) => Buffer.from(JSON.stringify(['vellum-at-rest-v2', ...context]));
   return {
-    enabled: true,
     seal: (context, plain) => PREFIX + encrypt(dek, aad(context), Buffer.from(plain, 'utf8')),
     open(context, stored) {
       // Fails closed: a plaintext record, a wrong key, a wrong context or a changed value all throw.

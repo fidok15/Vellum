@@ -780,16 +780,14 @@ test('unexpected change to a second invoice rolls back the payment even when the
 
 // ---- saved conversation ----
 
-test('history: a typed PESEL is stored redacted and the model view names it without the value', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'history-'));
-  const dbPath = join(dir, 'test.sqlite');
+test('history: a typed PESEL is stored redacted and the model view names it without the value', async (t) => {
+  const dbPath = tempDb(t);
   const { app, as } = setup({ dbPath });
   const sid = as('ala');
   const r = body(await app.chat(sid, `Wyślij księgowej mój PESEL ${SEED_SECRETS.ala.pesel}`));
   assert.equal(r.model_redacted, true);
   assert.equal(r.model_view, 'Wyślij księgowej mój PESEL [PESEL ukryty]');
   const raw = new DatabaseSync(dbPath).prepare('SELECT role, content FROM chat_messages ORDER BY id').all() as { role: string; content: string }[];
-  rmSync(dir, { recursive: true });
   assert.deepEqual(raw.map((m) => m.role), ['user', 'assistant']);
   assert.ok(raw.every((m) => !m.content.includes(SEED_SECRETS.ala.pesel)), 'raw content column holds no PESEL');
   assert.ok(raw[0].content.includes('{{PESEL}}'));

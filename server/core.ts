@@ -287,7 +287,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   }
 
   function me(sid: string): Result {
-    const s = sessions.get(sid)!;
+    const s = sessions.get(sid);
     if (!s?.userId) return { status: 200, body: { user: null, pending_action: null } };
     const p = cfg.authz
       ? get("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending' AND expires_at > ? AND user_id = ? ORDER BY created_at DESC", sha(sid), Date.now(), s.userId)
@@ -379,7 +379,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const id = Number(run('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)', owner,
       box.seal([owner, 'emails', 'from_addr'], from as string), box.seal([owner, 'emails', 'subject'], subject as string),
       box.seal([owner, 'emails', 'body'], body as string), new Date().toISOString()).lastInsertRowid);
-    audit(sid, sessions.get(sid)!.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
+    audit(sid, session.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
     return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner, session.keys) };
   }
 
@@ -635,7 +635,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   }
 
   async function chat(sid: string, message: unknown): Promise<Result> {
-    const s = sessions.get(sid)!;
+    const s = sessions.get(sid);
     if (!s?.userId || !s.dataUserId) return LOGIN_FIRST;
     if (typeof message !== 'string' || !message.trim() || message.length > MESSAGE_MAX_CHARS) return { status: 400, body: { error: `Wiadomość musi mieć od 1 do ${MESSAGE_MAX_CHARS} znaków.` } };
     const viewer = s.userId;
@@ -653,12 +653,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     } catch (err) {
       // Fail closed: a model error, refusal or schema violation changes nothing.
       audit(sid, viewer, 'turn', 'failed_closed', { error: err instanceof ModelError ? err.message : err instanceof Locked ? 'locked' : 'internal error' });
-      if (err instanceof Locked) {
-        trace.end({ status: 'failed_closed' });
-        return LOCKED;
-      }
-      if (!(err instanceof ModelError)) console.error((err as Error)?.stack?.split('\n').slice(0, 3).join('\n'));
       trace.end({ status: 'failed_closed' });
+      if (err instanceof Locked) return LOCKED;
+      if (!(err instanceof ModelError)) console.error((err as Error)?.stack?.split('\n').slice(0, 3).join('\n'));
       void tracer.flush();
       return { status: err instanceof ModelError ? err.status : 500, body: { error: NEUTRAL_ERROR } };
     }
