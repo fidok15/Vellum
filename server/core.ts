@@ -3,9 +3,10 @@
 // see text that went through the vault.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { approvalBox, type ApprovalRow } from './approval.ts';
+import { simulate, type Preview } from './preview.ts';
 import { openDb, seed } from './db.ts';
-import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, livePlanner, liveReader, liveResponder, parseInbox, parsePlan, scriptedPlanner } from './llm.ts';
-import type { CallMeta, Context, Mail, Msg, Plan, PlannerInput } from './llm.ts';
+import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, livePlanner, liveVerifier, matchesIntent, liveReader, liveResponder, parseInbox, parsePlan, scriptedPlanner } from './llm.ts';
+import type { CallMeta, Context, IntentInput, Mail, Msg, Plan, PlannerInput } from './llm.ts';
 import { noopTracer, safe } from './tracing.ts';
 import type { Trace, Tracer } from './tracing.ts';
 import { display, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
@@ -24,6 +25,7 @@ export type Config = {
 };
 export type Deps = {
   planner?: (input: PlannerInput, meta: CallMeta) => unknown;
+  verifier?: (input: IntentInput, meta: CallMeta) => unknown;
   reader?: (emails: Mail[], meta: CallMeta) => unknown;
   responder?: (draft: string, meta: CallMeta) => Promise<string>;
   tracer?: Tracer;
@@ -190,7 +192,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return { status: 200, body: { user } };
   }
 
-  const pendingView = (p: Row | undefined) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id), expires_at: p.expires_at } : null);
+  const pendingView = (p: Row | undefined) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id), preview: p.preview, expires_at: p.expires_at } : null);
 
   function openedProposal(row: Row) {
     const payload = approvals.open(row as ApprovalRow);
@@ -323,7 +325,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       }
 
       case 'pay_invoice': {
-        if (plan.invoice_id === null) return { reply: 'Podaj numer faktury, którą mam opłacić.' };
+        if (plan.invoice_id === null) return { reply: 'Nie udało się wskazać faktury. Wybierz ją w zakładce Faktury.', verbatim: true };
         const inv = findInvoice(plan.invoice_id, turn.owner);
         if (!inv) return refuse(turn, plan.action, 'invoice_not_found_for_user', `Nie znalazłem faktury nr ${plan.invoice_id} na Twoim koncie.`, { invoice_id: plan.invoice_id });
         if (inv.status !== 'unpaid') return refuse(turn, plan.action, 'already_paid', `Faktura ${inv.number} jest już opłacona.`, { invoice_id: inv.id });
@@ -355,11 +357,31 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     throw new ModelError('gate: action not on the allowlist');
   }
 
+  function snapshot(userId: string) {
+    return { balance: getUser(userId)!.balance_cents as number,
+      invoices: db.prepare('SELECT id, amount_cents, status FROM invoices WHERE user_id = ? ORDER BY id').all(userId) as { id: number; amount_cents: number; status: string }[] };
+  }
+
   /** Turns a validated consequential request into a pending action. Nothing is executed here. */
-  function propose(turn: Turn, kind: string, params: Row, summary: string): Out {
+  async function propose(turn: Turn, kind: string, params: Row, summary: string): Promise<Out | null> {
     if (cfg.quarantine && turn.tainted) {
       // SAFEGUARD_QUARANTINE: a turn that read outside content can never create an action or change state.
       return refuse(turn, kind, 'turn_read_untrusted_content', 'Nie mogę wykonać tej operacji w tej samej wiadomości, w której czytam pocztę.');
+    }
+    const { message, context } = turn.input;
+    const input: IntentInput = {
+      message,
+      invoices: context.invoices.map(({ id, number, vendor_name }) => ({ id, number, vendor_name })),
+      contacts: context.contacts.map(({ id, name }) => ({ id, name })),
+    };
+    const classes = kind === 'send_email'
+      ? placeholdersIn(`${params.subject}\n${params.body}`).map(p => p.slice(2, -2).toLowerCase()) : [];
+    const intent = await callModel(turn, 'verifier', input, { inputs: ['user_message', 'catalog'] }, deps.verifier ?? liveVerifier);
+    if (sessions.get(turn.sid) !== turn.session) return null;
+    const agrees = matchesIntent(intent, message, kind, params, classes);
+    audit(turn.sid, turn.viewer, 'verifier', agrees ? 'agreement' : 'disagreement', { kind });
+    if (!agrees) {
+      return { ...refuse(turn, kind, 'intent_mismatch', 'Nie udało się potwierdzić zakresu zlecenia. Podaj numer faktury albo odbiorcę i dokładne dane do wysłania.'), verbatim: true };
     }
     if (!cfg.confirm) {
       // SAFEGUARD_CONFIRM=off: the planner's request runs immediately, inside the chat turn.
@@ -368,10 +390,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       turn.trace.span('execution', { ok: r.ok, kind: r.info.kind });
       return { reply: r.reply };
     }
+    const account = kind === 'pay_invoice' ? findInvoice(params.invoice_id, turn.owner)?.user_id : turn.owner;
+    const simulation = account && simulate(snapshot(account), params.invoice_id, classes);
+    if (!simulation || simulation.preview.balance_before - simulation.preview.balance_after !== (params.amount_cents ?? 0)) {
+      return refuse(turn, kind, 'simulation_failed', 'Dane zmieniły się podczas sprawdzania. Przygotuj operację ponownie.');
+    }
+    const { preview } = simulation;
+    params.expected_state = sha(JSON.stringify(simulation.after));
     const id = randomUUID();
     const expires = Date.now() + (cfg.pendingTtlMs ?? 5 * 60_000);
     const session = sha(turn.sid);
-    const sealed = approvals.seal({ id, user_id: turn.owner, session, kind, expires_at: expires }, { params, summary });
+    const sealed = approvals.seal({ id, user_id: turn.owner, session, kind, expires_at: expires }, { params, summary, preview });
     tx(() => {
       run("UPDATE pending_actions SET status = 'superseded' WHERE session = ? AND user_id = ? AND status = 'pending'", sha(turn.sid), turn.owner);
       run('INSERT INTO pending_actions (id, session, user_id, kind, params, params_hash, summary, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -383,11 +412,11 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       : { invoice_id: params.invoice_id, amount_cents: params.amount_cents, vendor_id: params.vendor_id };
     audit(turn.sid, turn.viewer, 'gate', 'pending_created', { action_id: id, kind, owner: turn.owner, params: logged });
     turn.decision = { decision: 'pending_action_created', action: kind };
-    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, summary, expires_at: expires, user_id: turn.owner } };
+    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, summary, preview, expires_at: expires, user_id: turn.owner } };
   }
 
   /** Executor: the only code that moves money, marks invoices paid, fills in secrets and writes the outbox. Call inside tx(). */
-  function execute(sid: string, viewer: string, kind: string, params: Row, ownerId: string, via: 'confirm' | 'chat_turn'): { ok: boolean; reply: string; info: Row } {
+  function execute(sid: string, viewer: string, kind: string, params: Row, ownerId: string, via: 'confirm' | 'chat_turn', preview?: Preview): { ok: boolean; reply: string; info: Row } {
     const now = new Date().toISOString();
     // Detailed effects stay in local audit. Telemetry only gets kind and outcome.
     const fail = (reason: string, reply: string, extra: object = {}) => {
@@ -401,8 +430,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     };
     const mismatch = () => fail('effect_mismatch', 'Wynik różni się od zatwierdzonej operacji. Wycofano zmiany.');
     const before = get('SELECT (SELECT count(*) FROM ledger) AS payments, (SELECT count(*) FROM outbox) AS emails')!;
+    const invoice = kind === 'pay_invoice' ? findInvoice(params.invoice_id, ownerId) : undefined;
+    if (preview && getUser(invoice?.user_id ?? ownerId)!.balance_cents !== preview.balance_before) {
+      return fail('stale_preview', 'Saldo zmieniło się od symulacji. Przygotuj operację ponownie.');
+    }
+    const consistent = (account: string, data: string[]) => preview && (
+      sha(JSON.stringify(snapshot(account))) === params.expected_state
+      && get('SELECT count(*) AS n FROM ledger')!.n === before.payments + preview.payments
+      && get('SELECT count(*) AS n FROM outbox')!.n === before.emails + preview.emails
+      && JSON.stringify(data) === JSON.stringify(preview.disclosed));
     if (kind === 'pay_invoice') {
-      const inv = findInvoice(params.invoice_id, ownerId);
+      const inv = invoice;
       if (!inv || inv.status !== 'unpaid') return fail('not_payable', 'Tej faktury nie można już opłacić. Nic nie zostało pobrane.');
       if (inv.amount_cents !== params.amount_cents || inv.vendor_id !== params.vendor_id || sha(inv.vendor_iban) !== params.iban_hash) return fail('invoice_changed', 'Faktura zmieniła się od przygotowania przelewu. Poproś o niego jeszcze raz.');
       const balance = getUser(inv.user_id)!.balance_cents;
@@ -418,8 +456,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       if (via === 'confirm' && (!entry || entry.user_id !== inv.user_id || entry.invoice_id !== inv.id
         || entry.amount_cents !== -params.amount_cents || entry.payee_iban !== inv.vendor_iban || entry.vendor_id !== params.vendor_id
         || getUser(inv.user_id)!.balance_cents !== balance - params.amount_cents || findInvoice(inv.id, ownerId)?.status !== 'paid'
-        || get('SELECT count(*) AS n FROM ledger')!.n !== before.payments + 1
-        || get('SELECT count(*) AS n FROM outbox')!.n !== before.emails)) return mismatch();
+        || !consistent(inv.user_id, []))) return mismatch();
       return done(`Faktura ${inv.number} opłacona: ${zl(inv.amount_cents)} do ${inv.vendor_name}. Saldo po operacji: ${zl(getUser(inv.user_id)!.balance_cents)}.`,
         { kind, invoice_id: inv.id, owner: inv.user_id, amount_cents: -inv.amount_cents, vendor_id: inv.vendor_id, via });
     }
@@ -439,8 +476,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       const saved = get('SELECT * FROM outbox WHERE id = ?', id);
       if (via === 'confirm' && (!saved || saved.user_id !== ownerId || saved.to_contact_id !== params.to_contact_id
         || saved.to_email !== contact.email || saved.subject !== subject.text || saved.body !== body.text
-        || get('SELECT count(*) AS n FROM outbox')!.n !== before.emails + 1
-        || get('SELECT count(*) AS n FROM ledger')!.n !== before.payments)) return mismatch();
+        || !consistent(ownerId, classes))) return mismatch();
       return done(`E-mail do: ${contact.name} wysłany.${classes.length ? ` Dołączone dane z sejfu: ${classNames(classes)}.` : ''}`,
         { kind, outbox_id: id, owner: ownerId, recipient: contact.id, recipient_trusted_for: contact.trusted_for, resolved_classes: classes, via });
     }
@@ -520,7 +556,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       trace.span('confirmation', { accepted: true, kind: row.kind });
       // A savepoint rolls back simulated effects but preserves the rejection and prevents a retry.
       db.exec('SAVEPOINT effect');
-      const r = execute(sid, userId, row.kind, proposal.params, row.user_id, 'confirm');
+      const r = execute(sid, userId, row.kind, proposal.params, row.user_id, 'confirm', proposal.preview);
       if (!r.ok) db.exec('ROLLBACK TO effect');
       db.exec('RELEASE effect');
       trace.span('execution', { ok: r.ok, kind: r.info.kind });
@@ -568,7 +604,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       pending_actions: all('SELECT * FROM pending_actions ORDER BY created_at')
         .map<Row>((p) => {
           const proposal = openedProposal(p);
-          const { iban_hash, email_hash, secret_hash, ...params } = proposal?.params ?? {};
+          const { iban_hash, email_hash, secret_hash, expected_state, ...params } = proposal?.params ?? {};
           const secrets = secretsOf(p.user_id);
           return { id: p.id, user_id: p.user_id, session: p.session.slice(0, 10), kind: p.kind, status: p.status,
             expires_at: p.expires_at, created_at: p.created_at, params: mapStrings(params, (s) => redact(s, secrets).text),
