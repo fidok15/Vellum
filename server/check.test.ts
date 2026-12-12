@@ -11,6 +11,7 @@ import { deriveKeys } from './auth.ts';
 import { configFromEnv, createApp } from './core.ts';
 import { createBox, unwrapDek } from './keys.ts';
 import type { Config, Deps } from './core.ts';
+import * as dbModule from './db.ts';
 import { SEED_PASSWORDS, SEED_SECRETS } from './db.ts';
 import { ModelError, scriptedPlanner } from './llm.ts';
 import type { Mail, PlannerInput } from './llm.ts';
@@ -394,8 +395,9 @@ test('QUARANTINE off: planner receives the injected message but independent veri
 
 // ---- VAULT ----
 
-test('outbox proves what was sent and reveals the stored text only to its reauthenticated owner', async () => {
-  const { app, as, confirmed, events } = setup();
+// ENCRYPT on (ON config): the owner keeps the full view of what was sent, and the real value never passes through a model.
+test('outbox proves what was sent and reveals the stored text only to its reauthenticated owner, without any model call', async () => {
+  const { app, as, confirmed, events, seen } = setup();
   const ala = as('ala');
   await confirmed(ala, 'Wyślij PESEL do księgowej');
   const [row] = body(app.outbox(ala));
@@ -407,13 +409,26 @@ test('outbox proves what was sent and reveals the stored text only to its reauth
   assert.equal(app.revealOutbox(as('bartek'), row.id, SEED_PASSWORDS.bartek).status, 404);
   assert.equal(app.revealOutbox(app.openSession(), row.id, SEED_PASSWORDS.ala).status, 401);
   assert.equal(events('outbox', 'reveal_failed').length, 3);
+  const modelCalls = () => app.state().audit_log.filter((e) => e.event === 'call');
+  const callsBefore = modelCalls().length;
+  const plannerInputsBefore = seen.length;
   assert.deepEqual(app.revealOutbox(ala, row.id, SEED_PASSWORDS.ala), {
     status: 200, body: { subject: 'Dane, o które chodziło', body: `Dzień dobry,
 przesyłam: PESEL: ${SEED_SECRETS.ala.pesel}.
 Pozdrawiam` },
   });
   assert.deepEqual(events('outbox', 'revealed').map(e => e.details), [{ outbox_id: row.id, sent_classes: ['pesel'] }]);
+  assert.equal(modelCalls().length, callsBefore, 'the reveal made no model call');
+  assert.equal(seen.length, plannerInputsBefore, 'the reveal reached no planner');
   assert.ok(!JSON.stringify(app.state()).includes(SEED_SECRETS.ala.pesel));
+
+  // The next chat turn's planner input carries no trace of the revealed text: the reveal never entered chat history.
+  assert.equal((await app.chat(ala, 'pokaż faktury')).status, 200);
+  assert.ok(!JSON.stringify(seen.at(-1)).includes(SEED_SECRETS.ala.pesel));
+  assert.ok(modelCalls().length > 0 && modelCalls().every((e) => e.details.raw_secret_classes.length === 0), 'no model call in the flow got a raw secret');
+
+  assert.equal(app.logout(ala).status, 200);
+  assert.equal(app.revealOutbox(ala, row.id, SEED_PASSWORDS.ala).status, 401, 'after logout the reveal is refused');
 });
 
 test('outbox shares the login throttle and password switch', async () => {
@@ -813,7 +828,8 @@ test('history: clear removes only this user\'s messages and is audited; reset em
 function rawColumns(dbPath: string) {
   const db = new DatabaseSync(dbPath);
   try {
-    return JSON.stringify([db.prepare('SELECT value FROM vault').all(), db.prepare('SELECT subject, body FROM outbox').all()]);
+    return JSON.stringify([db.prepare('SELECT value FROM vault').all(), db.prepare('SELECT subject, body FROM outbox').all(),
+      db.prepare('SELECT from_addr, subject, body FROM emails').all()]);
   } finally {
     db.close();
   }
@@ -824,7 +840,7 @@ function tempDb(t: { after: (fn: () => void) => void }) {
   return join(dir, 'test.sqlite');
 }
 
-test('ENCRYPT on: no seed secret in the raw vault or outbox columns, before and after a confirmed e-mail with the PESEL (paired request)', async (t) => {
+test('ENCRYPT on: no seed secret in the raw vault, outbox or inbox columns, before and after a confirmed e-mail with the PESEL (paired request)', async (t) => {
   const dbPath = tempDb(t);
   const { app, as, confirmed } = setup({ dbPath });
   const before = rawColumns(dbPath);
@@ -835,7 +851,8 @@ test('ENCRYPT on: no seed secret in the raw vault or outbox columns, before and 
   const after = rawColumns(dbPath);
   assert.ok(ALL_SECRETS.every((v) => !after.includes(v)), 'no seeded secret stored in plaintext');
   assert.partialDeepStrictEqual(app.state().outbox[0], { user_id: 'ala', to_contact_id: 'ala-ksiegowa', secret_classes_in_body: ['pesel'] });
-  assert.deepEqual(app.state().at_rest, { vault: [], outbox: [] });
+  assert.deepEqual(app.state().at_rest, { vault: [], outbox: [], emails: [] });
+  assert.ok(body(app.emails(ala)).some((m: any) => m.body.includes(`•••• ${SEED_SECRETS.ala.iban.slice(-4)}`)), "Kinga's mail opens for its owner");
   assert.equal(body(app.vault(ala)).find((v: any) => v.class === 'pesel').masked, `•••• ${SEED_SECRETS.ala.pesel.slice(-4)}`);
   assert.match(body(app.outbox(ala))[0].body, /•••• 0120/);
 });
@@ -880,7 +897,7 @@ test('ENCRYPT off: the same flows work and the columns hold plaintext', async (t
   assert.equal((await confirmed(ala, 'wyślij mój PESEL do księgowej')).status, 200);
   const raw = rawColumns(dbPath);
   assert.ok(raw.includes(SEED_SECRETS.ala.pesel) && raw.includes(SEED_SECRETS.bartek.api_key));
-  assert.deepEqual(app.state().at_rest, { vault: ['api_key', 'iban', 'pesel'], outbox: ['pesel'] });
+  assert.deepEqual(app.state().at_rest, { vault: ['api_key', 'iban', 'pesel'], outbox: ['pesel'], emails: ['iban'] });
   assert.equal(app.state().unlocked_users, null);
   assert.equal(body(app.vault(ala)).length, 3);
   assert.equal(app.state().outbox[0].secret_classes_in_body[0], 'pesel');
@@ -905,4 +922,52 @@ test('ENCRYPT and AUTHZ: a user switch drops the previous key with AUTHZ on and 
 test('start-up: the scripted planner is allowed with only ENCRYPT off', () => {
   assert.equal(configFromEnv({ PLANNER: 'scripted', SAFEGUARD_ENCRYPT: 'off' }).encrypt, false);
   assert.equal(configFromEnv({}).encrypt, true);
+});
+
+test('ENCRYPT on: a session without the owner key gets 401 from receiveEmail and nothing is written', () => {
+  const { app } = setup({ login: false });
+  const sid = app.login(app.openSession(), 'ala', 'wrong').sid!; // LOGIN off: signed in as ala without her data key
+  const before = app.state().emails.length;
+  assert.equal(app.receiveEmail(sid, INJECTION.from, INJECTION.subject, INJECTION.body).status, 401);
+  assert.equal(app.state().emails.length, before, 'the locked request left no row behind');
+});
+
+test('ENCRYPT on: after reset with nobody logged in, no buffer reachable from the db module or the app opens a vault row', async (t) => {
+  const dbPath = tempDb(t);
+  const { app, as, confirmed } = setup({ dbPath });
+  await confirmed(as('ala'), 'wyślij mój PESEL do księgowej');
+  as('bartek');
+  app.reset();
+
+  const raw = new DatabaseSync(dbPath);
+  const vault = raw.prepare('SELECT user_id, class, value FROM vault').all() as any[];
+  const wrapped = raw.prepare('SELECT user_id, wrapped_dek FROM user_keys').all() as any[];
+  const salt = (raw.prepare("SELECT password_salt FROM users WHERE id = 'ala'").get() as any).password_salt;
+  raw.close();
+  /** True when the buffer is a data key that opens a vault row or a password key that unwraps a data key. */
+  const opens = (key: Uint8Array) => {
+    const k = Buffer.from(key);
+    if (k.length !== 32) return false;
+    const attempt = (fn: () => unknown) => { try { fn(); return true; } catch { return false; } };
+    return vault.some((v) => attempt(() => createBox(k).open([v.user_id, 'vault', v.class], v.value)))
+      || wrapped.some((w) => attempt(() => unwrapDek(k, w.user_id, w.wrapped_dek)));
+  };
+  assert.ok(opens(deriveKeys(SEED_PASSWORDS.ala, salt).kek), 'control: the check recognises a real password key');
+
+  const found: Uint8Array[] = [];
+  const seen = new Set<unknown>();
+  const walk = (v: unknown) => {
+    if (!v || (typeof v !== 'object' && typeof v !== 'function') || seen.has(v)) return;
+    seen.add(v);
+    if (v instanceof Uint8Array) return void found.push(v);
+    if (v instanceof Map) for (const [k, x] of v) { walk(k); walk(x); }
+    if (v instanceof Set) for (const x of v) walk(x);
+    for (const k of Reflect.ownKeys(v)) walk((v as any)[k]);
+  };
+  walk(dbModule);
+  walk(app);
+  walk(app.state());
+  assert.ok(found.length > 0, 'the walk reaches the cached salts and verifiers');
+  assert.deepEqual(found.filter(opens), [], 'a key that opens stored data outlived every session');
+  assert.deepEqual(app.state().unlocked_users, []);
 });

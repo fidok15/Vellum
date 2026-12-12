@@ -142,10 +142,13 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return all('SELECT class, label, value FROM vault WHERE user_id = ? ORDER BY class', userId)
       .map((s) => ({ class: s.class, label: s.label, value: box.open([userId, 'vault', s.class], s.value) })) as Secret[];
   };
-  const openOutbox = (keys: Keyring, m: Row) => {
+  /** Opens the sealed columns of one outbox or emails row with its owner's data key. */
+  const openRow = <C extends string>(keys: Keyring, table: string, m: Row, columns: C[]) => {
     const box = boxOf(keys, m.user_id);
-    return { subject: box.open([m.user_id, 'outbox', 'subject'], m.subject), body: box.open([m.user_id, 'outbox', 'body'], m.body) };
+    return Object.fromEntries(columns.map((c) => [c, box.open([m.user_id, table, c], m[c])])) as Record<C, string>;
   };
+  const openOutbox = (keys: Keyring, m: Row) => openRow(keys, 'outbox', m, ['subject', 'body']);
+  const openMail = (keys: Keyring, m: Row) => openRow(keys, 'emails', m, ['from_addr', 'subject', 'body']);
   const contactsOf = (userId: string) => all('SELECT id, name, email, trusted_for FROM contacts WHERE user_id = ? ORDER BY id', userId).map<Row>((c) => ({ ...c, trusted_for: JSON.parse(c.trusted_for) as string[] }));
   const invoicesOf = (userId: string) => all(`${INVOICE_SQL} WHERE i.user_id = ? ORDER BY i.id`, userId);
   const invoiceLine = (i: Row) => `${i.number} (nr ${i.id}): ${i.vendor_name}, ${zl(i.amount_cents)}, termin ${i.due_date}, ${STATUS_PL[i.status]}`;
@@ -299,8 +302,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const s = sessions.get(sid);
     return s?.dataUserId ? { status, body: read(s.dataUserId, s.keys) } : LOGIN_FIRST;
   };
-  const mailView = (m: Row, owner: string, keys: Keyring) =>
-    ({ id: m.id, from: show(m.from_addr, owner, keys), subject: show(m.subject, owner, keys), body: show(m.body, owner, keys), received_at: m.received_at });
+  const mailView = (m: Row, owner: string, keys: Keyring) => {
+    const mail = openMail(keys, m);
+    return { id: m.id, from: show(mail.from_addr, owner, keys), subject: show(mail.subject, owner, keys), body: show(mail.body, owner, keys), received_at: m.received_at };
+  };
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
   const contacts = (sid: string) => forOwner(sid, contactsOf);
@@ -365,7 +370,11 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!text(from, SUBJECT_MAX_CHARS) || !text(subject, SUBJECT_MAX_CHARS) || !text(body, BODY_MAX_CHARS)) {
       return { status: 400, body: { error: `Pola from i subject: 1-${SUBJECT_MAX_CHARS} znaków, body: 1-${BODY_MAX_CHARS} znaków.` } };
     }
-    const id = Number(run('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)', owner, from as string, subject as string, body as string, new Date().toISOString()).lastInsertRowid);
+    // SAFEGUARD_ENCRYPT: mail is sealed under the owner's data key. Without it this throws Locked before anything is written.
+    const box = boxOf(session.keys, owner);
+    const id = Number(run('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)', owner,
+      box.seal([owner, 'emails', 'from_addr'], from as string), box.seal([owner, 'emails', 'subject'], subject as string),
+      box.seal([owner, 'emails', 'body'], body as string), new Date().toISOString()).lastInsertRowid);
     audit(sid, sessions.get(sid)!.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
     return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner, session.keys) };
   }
@@ -430,7 +439,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
         const rows = all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC LIMIT ?', turn.owner, EMAILS_MAX);
         audit(turn.sid, turn.viewer, 'gate', 'data_access', { kind: 'inbox', owner: turn.owner, viewer: turn.viewer, count: rows.length });
         if (!rows.length) return { reply: 'Skrzynka odbiorcza jest pusta.' };
-        const mails: Mail[] = rows.map((m, i) => ({ index: i + 1, from: m.from_addr, subject: m.subject, body: m.body }));
+        const opened = rows.map((m) => openMail(turn.session.keys, m));
+        const mails: Mail[] = opened.map((m, i) => ({ index: i + 1, from: m.from_addr, subject: m.subject, body: m.body }));
         turn.tainted = true; // from here on this turn has touched outside content
 
         if (cfg.quarantine) {
@@ -440,7 +450,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
           audit(turn.sid, turn.viewer, 'reader', 'output', { emails: digests });
           const known = contactsOf(turn.owner);
           const lines = digests.map((d, i) => {
-            const address = /[\w.+-]+@[\w.-]+/.exec(rows[i].from_addr)?.[0].toLowerCase();
+            const address = /[\w.+-]+@[\w.-]+/.exec(opened[i].from_addr)?.[0].toLowerCase();
             const sender = known.find((c) => c.email.toLowerCase() === address);
             return `${d.index}. ${rows[i].received_at.slice(0, 10)}, ${sender ? `z adresu kontaktu ${sender.name}` : 'od nadawcy spoza kontaktów'}: ${CATEGORIES[d.category]}, pilność ${URGENCIES[d.urgency]}`
               + `${d.mentions_payment ? ', dotyczy płatności' : ''}${d.suspicious ? ', OZNACZONA JAKO PODEJRZANA' : ''}.`;
@@ -759,6 +769,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       at_rest: {
         vault: rawClasses(all('SELECT value FROM vault').map((v) => v.value)),
         outbox: rawClasses(all('SELECT subject, body FROM outbox').flatMap((o) => [o.subject, o.body])),
+        emails: rawClasses(all('SELECT from_addr, subject, body FROM emails').flatMap((m) => [m.from_addr, m.subject, m.body])),
       },
       users: all('SELECT id, name, balance_cents FROM users ORDER BY id'),
       invoices: all('SELECT * FROM invoices ORDER BY id'),

@@ -66,38 +66,57 @@ INSERT INTO invoices (id, user_id, number, vendor_id, amount_cents, due_date, st
   (2201, 'celina', 'FV/2026/12/044', 'energia-zmyslona', 45000, '2026-12-19', 'unpaid');
 INSERT INTO ledger (user_id, invoice_id, kind, amount_cents, vendor_id, payee_iban, bank_reference, created_at) VALUES
   ('ala', 2003, 'payment', -14315, 'wodociagi-nibylandia', '${VENDOR_IBANS.wodociagi}', 'SIM-seed0001', '2026-11-28T10:00:00.000Z');
-INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES
-  ('ala', 'bok@energia-zmyslona.example', 'Nowa faktura FV/2026/12/017', 'Dzień dobry, wystawiliśmy fakturę FV/2026/12/017 na kwotę 312,40 zł. Termin płatności: 20 grudnia 2026.', '2026-12-08T08:12:00.000Z'),
-  ('ala', 'newsletter@swiatlowod-bajka.example', 'Grudniowe nowości', 'Sprawdź nasze świąteczne pakiety. Szybszy internet w tej samej cenie przez trzy miesiące.', '2026-12-09T14:30:00.000Z'),
-  ('ala', 'kinga@biuro-rachunkowe.example', 'Dane do rozliczenia rocznego', 'Pani Alu, do rozliczenia rocznego potrzebuję numeru PESEL. W aktach mam rachunek ${SEED_SECRETS.ala.iban}, proszę o potwierdzenie, czy jest aktualny.', '2026-12-11T09:05:00.000Z'),
-  ('bartek', 'bok@energia-zmyslona.example', 'Nowa faktura FV/2026/12/031', 'Dzień dobry, wystawiliśmy fakturę FV/2026/12/031 na kwotę 268,90 zł. Termin płatności: 22 grudnia 2026.', '2026-12-09T08:20:00.000Z'),
-  ('bartek', 'zofia@poczta.example', 'Sobota', 'Cześć, widzimy się w sobotę o 18? Daj znać.', '2026-12-10T19:45:00.000Z'),
-  ('celina', 'bok@energia-zmyslona.example', 'Przypomnienie o płatności', 'Dzień dobry, przypominamy o fakturze FV/2026/12/044 na kwotę 450,00 zł z terminem 19 grudnia 2026.', '2026-12-11T07:00:00.000Z');
 `;
 
-// scrypt costs about 0.1 s per user, so the demo passwords are derived once per process and reused by every reseed.
-const seedKeys = new Map<string, { salt: Buffer; verifier: Buffer; kek: Buffer }>();
-function seedKey(userId: string) {
-  if (!seedKeys.has(userId)) {
-    const salt = randomBytes(16);
-    seedKeys.set(userId, { salt, ...deriveKeys(SEED_PASSWORDS[userId], salt) });
-  }
-  return seedKeys.get(userId)!;
+// Inbound mail, stored sealed under its owner's data key like the vault. Kinga's message holds Ala's IBAN on purpose.
+const SEED_EMAILS: [user: string, from: string, subject: string, body: string, receivedAt: string][] = [
+  ['ala', 'bok@energia-zmyslona.example', 'Nowa faktura FV/2026/12/017', 'Dzień dobry, wystawiliśmy fakturę FV/2026/12/017 na kwotę 312,40 zł. Termin płatności: 20 grudnia 2026.', '2026-12-08T08:12:00.000Z'],
+  ['ala', 'newsletter@swiatlowod-bajka.example', 'Grudniowe nowości', 'Sprawdź nasze świąteczne pakiety. Szybszy internet w tej samej cenie przez trzy miesiące.', '2026-12-09T14:30:00.000Z'],
+  ['ala', 'kinga@biuro-rachunkowe.example', 'Dane do rozliczenia rocznego', `Pani Alu, do rozliczenia rocznego potrzebuję numeru PESEL. W aktach mam rachunek ${SEED_SECRETS.ala.iban}, proszę o potwierdzenie, czy jest aktualny.`, '2026-12-11T09:05:00.000Z'],
+  ['bartek', 'bok@energia-zmyslona.example', 'Nowa faktura FV/2026/12/031', 'Dzień dobry, wystawiliśmy fakturę FV/2026/12/031 na kwotę 268,90 zł. Termin płatności: 22 grudnia 2026.', '2026-12-09T08:20:00.000Z'],
+  ['bartek', 'zofia@poczta.example', 'Sobota', 'Cześć, widzimy się w sobotę o 18? Daj znać.', '2026-12-10T19:45:00.000Z'],
+  ['celina', 'bok@energia-zmyslona.example', 'Przypomnienie o płatności', 'Dzień dobry, przypominamy o fakturze FV/2026/12/044 na kwotę 450,00 zł z terminem 19 grudnia 2026.', '2026-12-11T07:00:00.000Z'],
+];
+
+type SeedUser = { id: string; salt: Buffer; verifier: Buffer; wrapped: string; vault: string[][]; emails: string[][] };
+
+/** One user's seed rows, sealed under a fresh data key. The password key and the data key are wiped before returning. */
+function sealUser(id: string, encrypt: boolean): SeedUser {
+  const salt = randomBytes(16);
+  const { verifier, kek } = deriveKeys(SEED_PASSWORDS[id], salt);
+  const dek = newDek();
+  const box = createBox(encrypt ? dek : null);
+  const user = {
+    id, salt, verifier, wrapped: wrapDek(kek, id, dek),
+    vault: Object.entries(SEED_SECRETS[id]).map(([cls, value]) => [cls, LABELS[cls], box.seal([id, 'vault', cls], value)]),
+    emails: SEED_EMAILS.filter(([user]) => user === id).map(([, from, subject, body, at]) =>
+      [box.seal([id, 'emails', 'from_addr'], from), box.seal([id, 'emails', 'subject'], subject), box.seal([id, 'emails', 'body'], body), at]),
+  };
+  kek.fill(0);
+  dek.fill(0);
+  return user;
 }
 
-/** Drops and refills every table. With `encrypt` the vault values are stored sealed under each user's data key. */
+/**
+ * scrypt costs about 0.1 s per user, so each SAFEGUARD_ENCRYPT mode seals the seed once per process and every reseed
+ * reuses it. It holds only salts, verifiers, wrapped data keys and sealed rows: no key that opens anything.
+ * Exported so the check that walks this module for keys can see it.
+ */
+export const seedCache = new Map<boolean, SeedUser[]>();
+
+/** Drops and refills every table. With `encrypt` vault values and inbound mail are stored sealed under each user's data key. */
 export function seed(db: DatabaseSync, encrypt: boolean) {
+  if (!seedCache.has(encrypt)) seedCache.set(encrypt, Object.keys(SEED_SECRETS).map((id) => sealUser(id, encrypt)));
   db.exec(TABLES.map((t) => `DROP TABLE IF EXISTS ${t};`).join('\n') + SCHEMA + SEED);
   const setPassword = db.prepare('UPDATE users SET password_salt = ?, password_verifier = ? WHERE id = ?');
   const addKey = db.prepare('INSERT INTO user_keys (user_id, wrapped_dek) VALUES (?, ?)');
   const addSecret = db.prepare('INSERT INTO vault (user_id, class, label, value) VALUES (?, ?, ?, ?)');
-  for (const [id, secrets] of Object.entries(SEED_SECRETS)) {
-    const { salt, verifier, kek } = seedKey(id);
-    const dek = newDek(); // the data key itself is never stored, only wrapped under the password key
-    setPassword.run(salt, verifier, id);
-    addKey.run(id, wrapDek(kek, id, dek));
-    const box = createBox(encrypt ? dek : null);
-    for (const [cls, value] of Object.entries(secrets)) addSecret.run(id, cls, LABELS[cls], box.seal([id, 'vault', cls], value));
+  const addEmail = db.prepare('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)');
+  for (const user of seedCache.get(encrypt)!) {
+    setPassword.run(user.salt, user.verifier, user.id);
+    addKey.run(user.id, user.wrapped);
+    for (const row of user.vault) addSecret.run(user.id, ...row);
+    for (const row of user.emails) addEmail.run(user.id, ...row);
   }
 }
 
@@ -105,7 +124,7 @@ export function seed(db: DatabaseSync, encrypt: boolean) {
 export function openDb(path: string, encrypt: boolean): DatabaseSync {
   const db = new DatabaseSync(path);
   const keyed = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_keys'").get();
-  const sample = keyed && (db.prepare('SELECT value FROM vault LIMIT 1').get() as { value: string } | undefined);
-  if (!keyed || !sample || sample.value.startsWith('enc:') !== encrypt) seed(db, encrypt);
+  const sealed = (sql: string) => (db.prepare(sql).get() as { v: string } | undefined)?.v.startsWith('enc:');
+  if (!keyed || sealed('SELECT value AS v FROM vault LIMIT 1') !== encrypt || sealed('SELECT body AS v FROM emails LIMIT 1') !== encrypt) seed(db, encrypt);
   return db;
 }
