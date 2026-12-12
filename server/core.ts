@@ -702,7 +702,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     let out: Out | null;
     const turn = { sid, session: s, viewer, owner, tainted: false, trace, decision: {} } as Turn;
     try {
-      turn.input = { message, history, context: context(owner, s.keys) };
+      // A contact's own address names that contact: code swaps it for the name, so no model matches a free-text address.
+      // ponytail: exact, case-sensitive match; normalise case if users type addresses in capitals.
+      const named = contactsOf(owner).reduce((m, c) => m.split(c.email).join(c.name), message);
+      turn.input = { message: named, history, context: context(owner, s.keys) };
       const plan = await runPlanner(turn); // one planner decision per turn, no loop
       out = await gate(turn, plan);
       trace.span('gate', turn.decision);
