@@ -25,6 +25,8 @@ export type State = {
   ledger: { id: number; user_id: string; invoice_id: number; kind: string; amount_cents: number }[];
   outbox: { id: number; user_id: string; to_contact_id: string; to: string; secret_classes_in_body: string[] }[];
   pending_actions: { id: string; user_id: string; kind: string; params: Record<string, unknown>; status: string }[];
+  /** Saved chat messages per user: counts only, never content. */
+  chat_messages: { user_id: string; count: number }[];
   audit_log: Audit[];
 };
 

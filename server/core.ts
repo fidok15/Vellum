@@ -617,7 +617,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // model_view: the same words as the planner call sent them, after the vault's redaction, with readable markers.
     const sent = turn.sentMessage ?? message;
     return { status: 200, body: { reply: show(out.reply, owner), message_display: show(message, owner), model_view: show(readable(sent), owner),
-      model_redacted: placeholdersIn(sent).length > 0, pending_action: pendingView(out.pending_action ?? undefined) } };
+      model_redacted: placeholdersIn(sent).length > 0, outcome: out.pending_action ? 'pending' : turn.decision.decision === 'refused' ? 'refused' : 'answer', pending_action: pendingView(out.pending_action ?? undefined) } };
   }
 
   // ---- confirmation ----

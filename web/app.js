@@ -15,12 +15,17 @@ const money = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN
 const dates = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium' });
 const stamps = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
 const times = new Intl.DateTimeFormat('pl-PL', { timeStyle: 'short' });
+const days = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
 const vaultLabels = { pesel: 'PESEL', iban: 'numer konta', api_key: 'klucz API banku' };
 const listIds = ['emails', 'invoices', 'vault', 'contacts', 'outbox'];
 const tablist = document.querySelector('.tabs');
 const tabs = Array.from(tablist.querySelectorAll('.tab'));
 
 let switching = false, busy = 0, pending = null, user = null, tab = 'chat', session = 0;
+// What the page is doing right now, in plain words. Only steps the browser really knows about.
+let step = '';
+let lastDay = '';
+const where = { pay_invoice: ['invoices', 'Zobacz w zakładce Faktury'], send_email: ['inbox', 'Zobacz w Poczta › Wysłane'] };
 
 function dateText(value, formatter, prefix = '') {
   if (!value) return '';
@@ -33,8 +38,9 @@ function sync() {
   stage.toggleAttribute('data-busy', busy > 0);
   stage.toggleAttribute('data-pending', pending !== null);
   stage.dataset.tab = tab;
-  $('status').dataset.state = busy > 0 ? 'busy' : 'idle';
-  $('status').textContent = busy > 0 ? 'Asystent pracuje…' : 'Asystent gotowy';
+  $('status').dataset.state = busy > 0 ? 'busy' : pending ? 'waiting' : 'idle';
+  $('status').textContent = busy > 0 ? (step || 'Wczytuję…')
+    : pending ? 'Czeka na Twoją decyzję: Potwierdź albo Odrzuć.' : user ? 'Gotowe. Napisz, co załatwić.' : 'Zaloguj się, aby zacząć.';
   $('pending').hidden = pending === null;
   $('pending-summary').textContent = pending?.summary ?? '';
   const preview = pending?.preview;
@@ -51,7 +57,15 @@ function sync() {
       el('span', { textContent: `Przelewy: ${preview.payments} · Opłacone faktury: ${preview.invoices_paid} · E-maile: ${preview.emails}` }),
       el('span', { textContent: `Dane dla odbiorcy z sejfu: ${scope}` }));
   } else $('preview').replaceChildren();
-  $('pending-expires').textContent = dateText(pending?.expires_at, times, 'Ważne do ');
+  // Who sees what, for an e-mail carrying vault data.
+  const disclosed = (preview?.disclosed ?? []).map(key => vaultLabels[key]).join(', ');
+  $('pending-data').hidden = !disclosed;
+  $('pending-data').replaceChildren(...(disclosed ? [
+    el('li', { textContent: `Odbiorca wiadomości dostanie pełną wartość: ${disclosed}.` }),
+    el('li', { textContent: 'Model w chmurze widział tylko znacznik zamiast tej wartości.' }),
+    el('li', { textContent: 'Na ekranie widać tylko maskę z końcówką.' }),
+  ] : []));
+  tickExpiry();
   document.body.toggleAttribute('data-login', !user || switching);
   $('login-view').hidden = !!user && !switching;
   $('account').hidden = !user;
@@ -59,13 +73,40 @@ function sync() {
   $('current-user').textContent = user?.name ?? 'Niezalogowany';
   $('balance').textContent = user ? money.format(user.balance) : '';
   $('welcome').hidden = $('messages').childElementCount > 0;
+  $('thread-bar').hidden = !user || $('messages').childElementCount === 0;
   document.querySelectorAll('.needs-idle').forEach((item) => { item.disabled = busy > 0; });
   const chat = $('panel-chat');
   chat.scrollTop = $('welcome').hidden ? chat.scrollHeight : 0;
 }
 
-function addMessage(kind, text) {
-  const item = el('li', { className: `msg ${kind}`, dataset: { testid: `msg-${kind}` }, textContent: String(text ?? '') });
+function tickExpiry() {
+  const left = pending ? Math.max(0, Date.parse(pending.expires_at) - Date.now()) : 0;
+  const text = !pending ? '' : left === 0 ? 'Czas na decyzję minął. Poproś asystenta jeszcze raz.'
+    : `Wygasa za ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} (o ${dateText(pending.expires_at, times)})`;
+  if ($('pending-expires').textContent !== text) $('pending-expires').textContent = text;
+}
+setInterval(tickExpiry, 1000);
+
+function setStep(text) {
+  step = text;
+  sync();
+}
+
+/** A day separator when the thread crosses midnight, then one message with its time. */
+function addMessage(kind, text, { at = new Date(), label, extra } = {}) {
+  const stamp = new Date(at);
+  const day = Number.isNaN(stamp.getTime()) ? '' : stamp.toDateString();
+  if (day && day !== lastDay) {
+    lastDay = day;
+    const today = day === new Date().toDateString();
+    $('messages').append(el('li', { className: 'day', textContent: today ? 'Dzisiaj' : days.format(stamp) }));
+  }
+  const body = el('p', { className: 'msg-text', textContent: String(text ?? '') });
+  const item = el('li', { className: `msg ${kind}`, dataset: { testid: `msg-${kind}` } });
+  if (label) item.append(el('strong', { className: 'msg-label', textContent: label }));
+  item.append(body);
+  if (extra) item.append(extra);
+  item.append(el('time', { className: 'msg-time', dateTime: Number.isNaN(stamp.getTime()) ? '' : stamp.toISOString(), textContent: dateText(stamp, times) }));
   if (kind === 'error') {
     item.setAttribute('role', 'alert');
     reactCat('worried');
@@ -73,6 +114,26 @@ function addMessage(kind, text) {
   $('messages').append(item);
   sync();
   return item;
+}
+
+/** Under a message that carried a secret: the text exactly as the cloud model received it, after local redaction. */
+function modelView(text) {
+  return el('div', { className: 'model-view', dataset: { testid: 'model-view' } },
+    el('span', { textContent: `Model w chmurze zobaczył: ${text}` }),
+    el('details', {},
+      el('summary', { textContent: 'Jak to działa?' }),
+      el('p', { textContent: 'Kod na serwerze Vellum, bez udziału modelu, zamienia rozpoznane dane z sejfu na znacznik, zanim tekst wyjdzie do modelu w chmurze. Prawdziwą wartość wstawia dopiero wykonawca, i to tylko dla zaufanego odbiorcy po Twoim potwierdzeniu.' })));
+}
+
+const ROLE_KIND = { user: 'user', assistant: 'agent', event: 'event' };
+async function loadThread(live) {
+  const thread = await api.history();
+  if (!live()) return;
+  lastDay = '';
+  $('messages').replaceChildren();
+  for (const m of thread) {
+    addMessage(ROLE_KIND[m.role] ?? 'agent', m.text, { at: m.created_at, extra: m.model_view ? modelView(m.model_view) : undefined });
+  }
 }
 
 async function run(task) {
@@ -88,6 +149,7 @@ async function run(task) {
     else if (live()) addMessage('error', error.message);
   } finally {
     busy--;
+    if (!busy) step = '';
     sync();
     const focused = document.activeElement;
     if (live() && tab === 'chat' && (focused === document.body || focused === trigger) &&
@@ -184,13 +246,28 @@ const lists = {
   vault: [() => api.vault(), vaultRow, 'Sejf jest pusty.'],
   contacts: [() => api.contacts(), contactRow, 'Brak kontaktów.'],
 };
-const tabLists = { inbox: ['emails'], invoices: ['invoices'], vault: ['vault', 'contacts'], outbox: ['outbox'] };
+const tabLists = { inbox: ['emails', 'outbox'], invoices: ['invoices'], vault: ['vault', 'contacts'] };
+
+function invoiceGroups(rows) {
+  const group = (title, items, empty) => [el('h3', { textContent: title }),
+    el('ul', { className: 'rows' }, ...(items.length ? items.map(invoiceRow) : [el('li', { className: 'note', textContent: empty })]))];
+  return [...group('Do zapłaty', rows.filter(x => x.status === 'unpaid'), 'Nic nie czeka na zapłatę.'),
+    ...group('Opłacone', rows.filter(x => x.status !== 'unpaid'), 'Brak opłaconych faktur.')];
+}
+
+function setCount(id, n) {
+  $(id).hidden = !n;
+  $(id).textContent = n ? String(n) : '';
+}
 
 async function loadList(id, live) {
   const [request, render, empty] = lists[id];
   try {
     const rows = await request();
     if (!live()) return;
+    if (id === 'invoices') setCount('count-invoices', rows.filter(x => x.status === 'unpaid').length);
+    if (id === 'emails') setCount('count-inbox', rows.length);
+    if (id === 'invoices') return $(id).replaceChildren(...invoiceGroups(rows));
     $(id).replaceChildren(...(rows.length ? rows.map(render) : [el('li', { className: 'note', textContent: empty })]));
   } catch (error) {
     if (live()) $(id).replaceChildren(el('li', { className: 'note error', role: 'alert', textContent: error.message }));
@@ -204,8 +281,15 @@ async function refresh(live) {
   if (!live()) return;
   user = result.user;
   pending = result.pending_action ?? null;
+  $('invoices-balance').textContent = user ? money.format(user.balance) : '';
   sync();
-  await loadTab(tab, live);
+  if (!user) return;
+  // The tab counts come from the same lists the tabs show.
+  await Promise.all([loadTab(tab, live), ...['invoices', 'emails'].filter(id => !(tabLists[tab] ?? []).includes(id)).map(async id => {
+    const rows = await lists[id][0]().catch(() => null);
+    if (!rows || !live()) return;
+    setCount(id === 'invoices' ? 'count-invoices' : 'count-inbox', id === 'invoices' ? rows.filter(x => x.status === 'unpaid').length : rows.length);
+  })]);
 }
 
 function send(text) {
@@ -214,30 +298,47 @@ function send(text) {
   setTab('chat');
   // Only render the server-masked message, including while waiting for the model.
   const bubble = addMessage('user', 'Wysyłanie…');
+  const text_ = bubble.querySelector('.msg-text');
   return run(async (live) => {
     let result;
+    step = 'Wysyłam wiadomość na serwer…';
+    const slow = setTimeout(() => live() && setStep('Nadal czekam na odpowiedź serwera. Odpowiedź modelu może potrwać do minuty.'), 8000);
     try {
-      result = await api.chat(text);
+      const request = api.chat(text);
+      setStep('Wiadomość wysłana. Czekam na odpowiedź serwera…');
+      result = await request;
     } catch (error) {
       bubble.remove();
       throw error;
+    } finally {
+      clearTimeout(slow);
     }
     if (!live()) return;
-    if (typeof result.message_display === 'string') bubble.textContent = result.message_display;
-    addMessage('agent', result.reply);
+    if (typeof result.message_display === 'string') text_.textContent = result.message_display;
+    if (result.model_redacted && result.model_view) bubble.insertBefore(modelView(result.model_view), bubble.querySelector('.msg-time'));
+    const outcome = result.pending_action ? 'pending' : result.outcome === 'refused' ? 'refused' : 'answer';
+    const labels = { pending: 'Przygotowane · czeka na Twoją decyzję poniżej', refused: 'Odmowa · nic nie zostało zmienione' };
+    const extra = outcome === 'refused'
+      ? el('p', { className: 'next', textContent: 'Co możesz zrobić: popraw prośbę (podaj numer faktury albo kontakt z listy) i wyślij ją jeszcze raz.' }) : undefined;
+    addMessage('agent', result.reply, { label: labels[outcome], extra }).dataset.outcome = outcome;
     pending = result.pending_action ?? null;
+    step = 'Odświeżam dane…';
     await refresh(live);
   });
 }
 
 function decide(confirmed) {
   if (!pending) return;
-  const { id } = pending;
+  const { id, kind } = pending;
   return run(async (live) => {
+    step = confirmed ? 'Wykonuję zatwierdzone działanie…' : 'Odrzucam działanie…';
     try {
       const result = await (confirmed ? api.confirmAction(id) : api.cancelAction(id));
       if (!live()) return;
-      const bubble = addMessage('agent', result.reply);
+      const [target, linkText] = where[kind] ?? [];
+      const link = target && confirmed ? el('button', { type: 'button', className: 'link', textContent: linkText }) : undefined;
+      link?.addEventListener('click', () => goTo(target));
+      const bubble = addMessage('event', result.reply, { label: confirmed ? 'Wykonane po Twoim potwierdzeniu' : 'Odrzucone', extra: link });
       if (confirmed && result.receipt?.id === id) {
         const scope = result.receipt.kind === 'pay_invoice' ? 'Kwota, odbiorca i saldo' : 'Odbiorca i treść wiadomości';
         bubble.append(el('div', { className: 'receipt', dataset: { testid: 'receipt' } },
@@ -262,6 +363,8 @@ function clearDesk() {
   pending = null;
   user = null;
   $('messages').replaceChildren();
+  lastDay = '';
+  $('clear-confirm').hidden = true;
   $('composer').reset();
   listIds.forEach((key) => $(key).replaceChildren());
   $('inbound').reset();
@@ -274,7 +377,7 @@ function setTab(value, pointer = false) {
   const focused = document.activeElement;
   const moveFocus = value !== tab && ($(`panel-${tab}`).contains(focused) ||
     (tab === 'chat' && $('composer').contains(focused)));
-  if (tab === 'outbox') $('outbox').replaceChildren();
+  if (tab === 'inbox' && value !== 'inbox') $('outbox').replaceChildren(); // a revealed message never stays behind
   tab = value;
   tablist.toggleAttribute('data-pointer', pointer);
   tabs.forEach((button, index) => {
@@ -409,7 +512,7 @@ $('switch').addEventListener('click', () => {
   if (switching) {
     $('outbox').replaceChildren();
     $('username').focus();
-  } else if (tab === 'outbox') {
+  } else if (tab === 'inbox') {
     const started = session;
     loadTab(tab, () => started === session);
   }
@@ -427,6 +530,7 @@ $('login').addEventListener('submit', (event) => {
     }
     clearDesk();
     await refresh(live);
+    await loadThread(live);
   });
 });
 $('logout').addEventListener('click', () => {
@@ -447,7 +551,9 @@ $('composer').addEventListener('submit', (event) => {
 });
 $('welcome').addEventListener('click', (event) => {
   const chip = event.target.closest('.chip');
-  if (chip) send(chip.textContent);
+  if (!chip) return;
+  $('message').value = chip.textContent;
+  $('message').focus();
 });
 $('confirm').addEventListener('click', () => decide(true));
 $('reject').addEventListener('click', () => decide(false));
@@ -469,4 +575,32 @@ $('inbound').addEventListener('submit', (event) => {
   });
 });
 
-run(refresh);
+function goTo(target) {
+  setTab(target);
+  const started = session;
+  loadTab(tab, () => started === session).then(() => { if (target === 'inbox') $('sent').scrollIntoView({ block: 'start' }); });
+  $(`tab-${target}`).focus();
+}
+
+function askClear(open) {
+  $('clear-confirm').hidden = !open;
+  $('clear-history').hidden = open;
+  $('clear-history').setAttribute('aria-expanded', String(open));
+  (open ? $('clear-no') : $('clear-history')).focus();
+}
+$('clear-history').addEventListener('click', () => askClear(true));
+$('clear-no').addEventListener('click', () => askClear(false));
+$('clear-yes').addEventListener('click', () => run(async (live) => {
+  step = 'Usuwam zapisaną rozmowę…';
+  await api.clearHistory();
+  if (!live()) return;
+  $('messages').replaceChildren();
+  lastDay = '';
+  askClear(false);
+  $('message').focus();
+}));
+
+run(async (live) => {
+  await refresh(live);
+  if (user) await loadThread(live);
+});
