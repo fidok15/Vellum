@@ -118,7 +118,7 @@
         </div>
         <div class="sheet" id="payments">
           <h2>Historia płatności</h2>
-          <p class="hint">Przelewy wykonane z Twojego konta, najnowsze na górze. Rachunek odbiorcy widać tylko jako końcówkę.</p>
+          <p class="hint">Przelewy wykonane z Twojego konta, najnowsze na górze. Pełny numer rachunku odbiorcy widzisz tylko Ty. Model w chmurze go nie dostaje.</p>
           <ul id="ledger" class="rows" data-testid="payment-list"></ul>
         </div>
       </section>
@@ -314,6 +314,7 @@
         <section id="pending" class="pending" data-testid="pending-panel" aria-labelledby="pending-title" hidden>
           <h2 id="pending-title" tabindex="-1">Działanie czeka na Twoją decyzję</h2>
           <p id="pending-summary" data-testid="pending-summary"></p>
+          <p id="pending-payee" data-testid="pending-payee" hidden></p>
           <div id="preview" data-testid="simulation" hidden></div>
           <ul id="pending-data" class="pending-data" hidden></ul>
           <p class="pending-note">Nic się nie stanie, dopóki nie klikniesz „Potwierdź”.</p>

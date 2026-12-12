@@ -296,7 +296,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return { status: 200, body: { user: null } };
   }
 
-  const pendingView = (p: Row | undefined, keys: Keyring) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at } : null);
+  /**
+   * What the browser gets about a pending action. The full payee account is added only here, from the vendor register
+   * the executor pays to, and only while it is the account the consent was sealed for. The summary keeps the mask:
+   * it is also chat text (reply, saved history, planner memory).
+   */
+  const pendingView = (p: Row | undefined, keys: Keyring) => {
+    if (!p) return null;
+    const inv = p.kind === 'pay_invoice' ? findInvoice(p.params.invoice_id, p.user_id) : undefined;
+    return { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at,
+      ...(inv && sha(inv.vendor_iban) === p.params.iban_hash && { payee_account: inv.vendor_iban }) };
+  };
 
   function openedProposal(row: Row) {
     const payload = approvals.open(row as ApprovalRow);
@@ -326,10 +336,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
   const contacts = (sid: string) => forOwner(sid, contactsOf);
-  /** Payment history: the payee account leaves the server only masked. */
+  /** Payment history, for the owner of the payments only: the full payee account, as the executor wrote it to the ledger. */
   const ledger = (sid: string) => forOwner(sid, (o) => all(`SELECT l.id, l.created_at, i.number, v.name AS vendor_name, l.amount_cents, l.payee_iban, l.bank_reference
     FROM ledger l JOIN invoices i ON i.id = l.invoice_id JOIN vendors v ON v.id = l.vendor_id WHERE l.user_id = ? ORDER BY l.id DESC`, o)
-    .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: mask(l.payee_iban), bank_reference: l.bank_reference })));
+    .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: l.payee_iban, bank_reference: l.bank_reference })));
   const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
   const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => redact(`${mail.subject}\n${mail.body}`, secrets).own;
@@ -579,7 +589,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       : { invoice_id: params.invoice_id, amount_cents: params.amount_cents, vendor_id: params.vendor_id };
     audit(turn.sid, turn.viewer, 'gate', 'pending_created', { action_id: id, kind, owner: turn.owner, params: logged });
     turn.decision = { decision: 'pending_action_created', action: kind };
-    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, summary, preview, expires_at: expires, user_id: turn.owner } };
+    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, params, summary, preview, expires_at: expires, user_id: turn.owner } }; // params stay on the server: pendingView picks the fields
   }
 
   /** Executor: the only code that moves money, marks invoices paid, fills in secrets and writes the outbox. Call inside tx(). */

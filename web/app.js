@@ -43,6 +43,9 @@ function sync() {
     : pending ? 'Czeka na Twoją decyzję: Potwierdź albo Odrzuć.' : user ? 'Gotowe. Napisz, co załatwić.' : 'Zaloguj się, aby zacząć.';
   $('pending').hidden = pending === null;
   $('pending-summary').textContent = pending?.summary ?? '';
+  // Full payee account: sent by the server next to the summary, never part of the chat text or of any model input.
+  $('pending-payee').hidden = !pending?.payee_account;
+  $('pending-payee').textContent = pending?.payee_account ? `Rachunek odbiorcy: ${account(pending.payee_account)}` : '';
   const preview = pending?.preview;
   $('preview').hidden = !preview;
   if (preview) {
@@ -243,10 +246,12 @@ function invoiceRow(x) {
   return row;
 }
 
+/** PL61 1090 1014 …: groups of four, for reading. */
+const account = (text) => text.replace(/\B(?=(\d{4})+$)/g, ' ');
 const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid: 'payment-row', ledgerId: x.id } },
   el('div', { className: 'row-main' },
     el('strong', { textContent: `${x.vendor_name} · ${x.invoice_number}` }),
-    el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${x.payee_account} · ref. ${x.bank_reference}` })),
+    el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${account(x.payee_account)} · ref. ${x.bank_reference}` })),
   el('span', { className: 'amount', textContent: money.format(x.amount) }));
 
 const vaultRow = (x) => el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } },

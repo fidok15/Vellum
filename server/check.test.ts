@@ -105,7 +105,7 @@ test('CONFIRM on: a payment waits for confirmation; the confirmed payment goes t
   assert.deepEqual(events('executor', 'secret_used')[0].details, { class: 'api_key', purpose: 'bank_transfer', owner: 'ala' });
 });
 
-test('payment history: own payments only, newest first, payee account masked; a confirmed payment appears', async () => {
+test('payment history: own payments only, newest first, full payee account for the owner; a confirmed payment appears', async () => {
   const { app, as } = setup();
   const ala = as('ala');
   const bartek = as('bartek');
@@ -117,9 +117,29 @@ test('payment history: own payments only, newest first, payee account masked; a 
   assert.partialDeepStrictEqual(rows[0], { invoice_number: 'FV/2026/12/017', vendor_name: 'Energia Zmyślona', amount: 312.4 });
   assert.equal(rows.length, 2, 'newest first, seed payment second');
   assert.equal(body(app.ledger(bartek)).length, 0, 'still nothing for bartek');
-  assert.doesNotMatch(JSON.stringify(rows), /\d{10}/, 'no full account number anywhere in the response');
-  assert.ok(rows.every((p: any) => /^•••• \d{4}$/.test(p.payee_account) && p.bank_reference), 'masked account and a bank reference on every row');
+  assert.ok(rows.every((p: any) => isIban(p.payee_account) && p.bank_reference), 'full payee account and a bank reference on every row');
   assert.equal(app.ledger('no-session').status, 401);
+});
+
+test('the full payee account reaches only its owner\'s consent card and payment history, never a model or the chat text', async () => {
+  const { app, as, seen } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  const turn = body(await app.chat(ala, 'Zapłać fakturę 2001'));
+  const payee = turn.pending_action.payee_account;
+  assert.ok(isIban(payee) && !ALL_SECRETS.includes(payee), 'the vendor\'s account from the register, not a vault secret');
+  assert.equal(body(app.me(ala)).pending_action.payee_account, payee, 'the same card after a page reload');
+  assert.ok(!turn.reply.includes(payee) && turn.reply.includes(`•••• ${payee.slice(-4)}`), 'the chat reply keeps the mask');
+  assert.equal(body(app.me(bartek)).pending_action, null);
+  assert.equal(app.confirm(ala, turn.pending_action.id).status, 200);
+  assert.equal(body(app.ledger(ala))[0].payee_account, payee, 'the account the consent card showed is the one that was paid');
+  await app.chat(ala, 'pokaż faktury'); // one more turn: the planner now gets the payment turn as history
+  await app.chat(bartek, 'pokaż faktury');
+  assert.ok(seen.length >= 3 && !JSON.stringify(seen).includes(payee), 'no planner input holds the account');
+  assert.deepEqual(body(app.leaks([payee])), [[]], 'not in any model input, saved chat message, outbox row or audit entry');
+  assert.ok(!JSON.stringify([app.history(ala), app.state()]).includes(payee), 'not in the saved thread, not in the test state');
+  assert.ok(!JSON.stringify([app.ledger(bartek), app.me(bartek), app.history(bartek), app.invoices(bartek)]).includes(payee), 'another user gets it nowhere');
+  assert.equal(body(await app.chat(ala, 'wyślij mój PESEL do księgowej')).pending_action.payee_account, undefined, 'an e-mail has no payee account');
 });
 
 test('CONFIRM off: payment and e-mail execute inside the chat turn', async () => {
