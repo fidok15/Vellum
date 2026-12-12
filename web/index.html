@@ -65,10 +65,13 @@
             <button type="button" class="btn ghost small" id="clear-no">Zostaw</button>
           </div>
         </div>
-        <div class="conversations" id="conversations" hidden>
-          <button type="button" class="btn ghost small needs-idle" id="new-conversation">Nowa rozmowa</button>
-          <div class="conversation-list" id="conversation-list" role="group" aria-label="Zapisane rozmowy"></div>
-        </div>
+        <aside class="conversations" id="conversations" aria-label="Rozmowy" hidden>
+          <button type="button" class="btn ghost small" id="conversations-toggle" aria-controls="conversations-body" aria-expanded="true" title="Schowaj lub pokaż listę rozmów">☰ Rozmowy</button>
+          <div class="conversations-body" id="conversations-body">
+            <button type="button" class="btn ghost small needs-idle" id="new-conversation">Nowa rozmowa</button>
+            <div class="conversation-list" id="conversation-list" role="group" aria-label="Zapisane rozmowy"></div>
+          </div>
+        </aside>
         <div id="welcome" class="greeting">
           <h1>Dzień dobry. <span>Co dziś załatwiamy?</span></h1>
           <p>Asystent streszcza pocztę, pokazuje faktury, płaci je i wysyła e‑maile do Twoich kontaktów. Płatność i wysyłka czekają na Twoje kliknięcie „Potwierdź”. To demo: dane są zmyślone, a płatności i poczta symulowane.</p>
@@ -91,7 +94,7 @@
         </div>
         <div class="sheet" id="sent">
           <h2>Wysłane</h2>
-          <p class="hint">E-maile wysłane po Twoim potwierdzeniu. Dane z sejfu widać jako końcówkę; pełną treść pokazuje przycisk „Pokaż pełne dane”.</p>
+          <p class="hint">E-maile wysłane po Twoim potwierdzeniu. Dane z sejfu widać jako końcówkę; pełną treść pokazuje ikona oka.</p>
           <ul id="outbox" class="rows" data-testid="outbox-list"></ul>
         </div>
         <details class="sheet demo" id="demo-tool" data-testid="demo-tool">
@@ -133,7 +136,7 @@
           <h2>Sejf</h2>
           <p class="hint">Każda dana z sejfu ma trzy postacie:</p>
           <ol class="states">
-            <li><strong>Na ekranie</strong> widzisz maskę z końcówką, np. •••• 0120. Pełną wartość pokazuje przycisk „Pokaż pełne dane”, bez hasła. Klucza API banku nie da się odsłonić.</li>
+            <li><strong>Na ekranie</strong> widzisz maskę z końcówką, np. •••• 0120. Pełną wartość pokazuje ikona oka, bez hasła. Klucza API banku nie da się odsłonić: klucz na ekranie to szkoda, której ta aplikacja ma zapobiegać.</li>
             <li><strong>Model w chmurze</strong> dostaje znacznik w rodzaju [PESEL ukryty]. Podmiana dzieje się lokalnie, zanim tekst opuści serwer.</li>
             <li><strong>Pełną wartość</strong> dostaje tylko zaufany kontakt, dopiero po Twoim potwierdzeniu.</li>
           </ol>

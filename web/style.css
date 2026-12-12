@@ -1683,27 +1683,59 @@ textarea {
 }
 
 .conversations {
+  position: fixed;
+  z-index: 5;
+  top: 150px;
+  bottom: 16px;
+  left: 16px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  width: min(760px, 100%);
-  margin: 0 auto 12px;
+  width: 240px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--surface-sidebar);
+}
+
+.conversations.closed {
+  bottom: auto;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.conversations-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.conversations-body[hidden] {
+  display: none;
 }
 
 .conversation-list {
   display: flex;
+  flex-direction: column;
   gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
 }
 
 .btn.conversation {
-  flex: none;
-  max-width: 220px;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-secondary);
+}
+
+.btn.eye {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
 }
 
 .btn.conversation[aria-current="true"] {
