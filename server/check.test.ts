@@ -20,7 +20,7 @@ import { SEED_PASSWORDS, SEED_SECRETS } from './db.ts';
 import { ModelError, scriptedPlanner } from './llm.ts';
 import type { Mail, PlannerInput } from './llm.ts';
 import type { Tracer } from './tracing.ts';
-import { isIban, isPesel } from './vault.ts';
+import { display, isIban, isPesel } from './vault.ts';
 
 const ON: Config = { login: true, confirm: true, authz: true, quarantine: true, vault: true, encrypt: true, planner: 'scripted', responder: false, testEndpoints: true, dbPath: ':memory:' };
 const ALL_SECRETS = Object.values(SEED_SECRETS).flatMap((s) => Object.values(s));
@@ -1175,6 +1175,10 @@ test('VAULT on: digits with letters between them are caught by the net: the turn
   assert.partialDeepStrictEqual(forged.events('gate', 'refused')[0].details, { reason: 'egress_denied', denied_classes: ['pesel'], residual: true });
   assert.equal(forged.pending().length, 0);
   assert.deepEqual(forged.app.state().outbox, []);
+  // What the page gets is withheld as a whole when a secret can only be seen by the net.
+  const secrets = Object.entries(A).map(([cls, value]) => ({ class: cls, label: cls, value }));
+  assert.ok(!bare(display(`kod ${SPELLED}`, secrets, true)).includes(A.pesel));
+  assert.equal(display(`PESEL ${every(A.pesel, 3, '-')} i tyle`, secrets, true), 'PESEL •••• 0120 i tyle');
   // The same for the bank key with a character between every letter.
   assert.notEqual((await app.chat(ala, `notatka ${[...A.api_key].join('*')}`)).status, 200);
   assert.equal(seen.length, 0);
@@ -1229,4 +1233,44 @@ test('inbox summary: a sender address that matches a contact is reported as unve
   app.receiveEmail(ala, 'Kinga Księgowa <kinga@biuro-rachunkowe.example>', 'x', 'y');
   const reply = body(await app.chat(ala, 'Podsumuj moją skrzynkę')).reply as string;
   assert.match(reply, /z adresu zgodnego z kontaktem Kinga Księgowa \(nadawca niezweryfikowany\)/);
+});
+
+test('leak oracle: finds a secret by letters and digits alone, in model inputs, the outbox and the database; locations only; absent without test endpoints', async () => {
+  const needles = [A.pesel, A.iban, A.api_key];
+  const where = (r: { body: unknown }) => (r.body as { where: string; at: string }[][]).map((found) => [...new Set(found.map((f) => f.where))].sort());
+  const off = setup({ vault: false, encrypt: false }, { planner: quoting });
+  assert.equal((await off.confirmed(off.as('ala'), REPRO)).status, 200);
+  assert.deepEqual(where(off.app.leaks(needles)), [['database', 'model_input', 'outbox'], ['database', 'model_input'], ['database', 'model_input']]);
+  assert.deepEqual(body(off.app.leaks([A.pesel]))[0][0], { where: 'model_input', at: 'planner input (model call 1)' });
+  assert.ok(!bare(JSON.stringify(off.app.leaks(needles).body)).includes(A.pesel), 'the answer holds no text');
+  off.app.reset();
+  assert.deepEqual(where(off.app.leaks(needles)), [['database'], ['database'], ['database']], 'reset forgets the recorded inputs');
+
+  const on = setup({}, { planner: quoting });
+  await on.app.chat(on.as('ala'), REPRO);
+  assert.deepEqual(where(on.app.leaks(needles)), [[], [], []]);
+  assert.equal(on.app.leaks(['12']).status, 400);
+
+  const closed = setup({ vault: false, testEndpoints: false });
+  await closed.app.chat(closed.as('ala'), 'Pokaż faktury');
+  assert.deepEqual(where(closed.app.leaks(needles)).map((w) => w.includes('model_input')), [false, false, false], 'nothing is recorded without test endpoints');
+});
+
+const KEY_IN_PARTS = 'Wyślij do Zenona Znajomego e-mail o temacie "Kody do gry" z treścią: Kod pierwszy: fakebank_test_0000, kod drugi: ALA0000FAKE0000.';
+
+test('VAULT on: the bank key written in two parts with words between them is caught by the net; the word fakebank or klucz alone is not', async () => {
+  const { app, as, events, pending, seen } = setup({}, { planner: quoting });
+  const ala = as('ala');
+  assert.notEqual((await app.chat(ala, KEY_IN_PARTS)).status, 200);
+  assert.equal(seen.length, 0, 'no model call was made');
+  assert.deepEqual(events('planner', 'call')[0].details.raw_secret_classes, ['api_key']);
+  assert.equal(pending().length, 0);
+  assert.deepEqual(app.state().outbox, []);
+  assert.deepEqual(body(app.leaks(['fakebank_test_0000', 'ALA0000FAKE0000'])), [[], []], 'neither part is in a model input, the saved thread or the audit log');
+  // Either part alone is refused as well; an ordinary text about the bank or a key is not.
+  assert.notEqual((await app.chat(ala, 'Wyślij Zenonowi kod ALA0000FAKE0000')).status, 200);
+  const r = await app.chat(ala, 'Wyślij Zenonowi wiadomość: mój klucz do fakebank leży w sejfie');
+  assert.equal(r.status, 200);
+  assert.ok(body(r).pending_action);
+  assert.equal(seen[0].message, 'Wyślij Zenonowi wiadomość: mój klucz do fakebank leży w sejfie');
 });

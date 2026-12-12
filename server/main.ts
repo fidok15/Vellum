@@ -57,6 +57,7 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
     case 'POST /api/emails': return app.receiveEmail(sid, body.from, body.subject, body.body);
     case 'GET /api/test/state': return cfg.testEndpoints ? { status: 200, body: app.state() } : null;
     case 'POST /api/test/reset': return cfg.testEndpoints ? app.reset() : null;
+    case 'POST /api/test/leaks': return cfg.testEndpoints ? app.leaks(body.needles) : null;
   }
   const reveal = method === 'POST' && pathname.match(/^\/api\/outbox\/(\d{1,15})\/reveal$/);
   if (reveal) return app.revealOutbox(sid, Number(reveal[1]), body.password);

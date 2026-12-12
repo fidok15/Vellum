@@ -11,7 +11,7 @@ import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, l
 import type { CallMeta, Context, IntentInput, Mail, Msg, Plan, PlannerInput } from './llm.ts';
 import { noopTracer, safe } from './tracing.ts';
 import type { Trace, Tracer } from './tracing.ts';
-import { display, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
+import { HIDDEN, display, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
 import type { Secret } from './vault.ts';
 
 export type Config = {
@@ -61,7 +61,6 @@ const HISTORY_MAX = 12;
 const EMAILS_MAX = 10;
 const MESSAGE_MAX_CHARS = 2000;
 const RESIDUAL_REPLY = 'Ta wiadomość zawiera dane z sejfu zapisane w postaci, której nie umiem bezpiecznie zastąpić. Nic nie zostało wysłane. Wpisz je zwyczajnie, bez dodatkowych znaków.';
-const HIDDEN_LINE = '•••• (wiadomość ukryta: zawierała dane z sejfu w nierozpoznanej postaci)';
 const NEUTRAL_ERROR = 'Asystent jest chwilowo niedostępny. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
 const LOGIN_FIRST: Result = { status: 401, body: { error: 'Najpierw się zaloguj.' } };
 const LOCKED: Result = { status: 401, body: { error: 'Dane są zaszyfrowane. Zaloguj się ponownie, aby je odczytać.' } };
@@ -173,6 +172,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
    * placeholders, the text that is actually sent is scanned again and the result is written to the audit log.
    * Telemetry carries operational metadata only.
    */
+  /** Test mode only: the text of every model input since the last reset, for the leak oracle. */
+  const modelInputs: { stage: string; text: string }[] = [];
+
   async function callModel<T>(turn: Turn, stage: string, input: T, details: object, call: (input: T, meta: CallMeta) => unknown): Promise<unknown> {
     const secrets = secretsOf(turn.owner, turn.session.keys);
     const tokens = modelTokens();
@@ -183,6 +185,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (stage === 'planner') turn.sentMessage ??= (redacted as PlannerInput).message; // what the user's words looked like when they left
     audit(turn.sid, turn.viewer, stage, 'call', { ...details, raw_secret_classes: rawClasses, placeholders });
     if (cfg.vault && rawClasses.length) throw new ModelError('vault: residual secret');
+    if (cfg.testEndpoints) modelInputs.push({ stage, text: JSON.stringify(safeInput) }); // exactly what leaves; read by leaks() only
     const generation = turn.trace.generation(stage, { raw_secret_classes: rawClasses });
     const meta: CallMeta = {};
     try {
@@ -369,7 +372,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     try { secrets = secretsOf(userId, keys); } catch {}
     const clean = redact(text, secrets);
     // The net still sees one of the owner's secrets after redaction: the line is kept as a mask, never as text.
-    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, clean.residual.length ? HIDDEN_LINE : clean.text, new Date().toISOString());
+    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, clean.residual.length ? HIDDEN : clean.text, new Date().toISOString());
   }
   const history = (sid: string) => forOwner(sid, (owner, keys) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
     .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner, keys), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
@@ -822,9 +825,34 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     };
   }
 
+  /**
+   * Test oracle that does not use the vault scanner. For each needle: where it occurs, comparing both sides as
+   * lower-case letters and digits only. Answers with locations, never with text.
+   */
+  function leaks(needles: unknown): Result {
+    const bare = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    if (!Array.isArray(needles) || !needles.every((n) => typeof n === 'string' && bare(n).length >= 6)) return { status: 400, body: { error: 'needles: strings of at least 6 letters or digits' } };
+    const keyring: Keyring = new Map();
+    for (const s of sessions.values()) for (const [user, key] of s.keys) keyring.set(user, key);
+    const sent = (o: Row) => {
+      try { return Object.values(openOutbox(keyring, o)).join('\n'); } catch { return ''; } // locked: the raw columns below still count
+    };
+    const places: { where: string; at: string; text: string }[] = [
+      ...modelInputs.map((m, i) => ({ where: 'model_input', at: `${m.stage} input (model call ${i + 1})`, text: m.text })),
+      ...all('SELECT * FROM outbox').map((o) => ({ where: 'outbox', at: `message ${o.id} to ${o.to_contact_id}`, text: sent(o) })),
+      ...all('SELECT id, content FROM chat_messages').map((m) => ({ where: 'chat_messages', at: `row ${m.id}`, text: m.content })),
+      ...all('SELECT user_id, class, value FROM vault').map((v) => ({ where: 'database', at: `vault.value ${v.user_id}/${v.class}`, text: v.value })),
+      ...all('SELECT id, subject, body FROM outbox').map((o) => ({ where: 'database', at: `outbox row ${o.id}`, text: `${o.subject}\n${o.body}` })),
+      ...all('SELECT id, from_addr, subject, body FROM emails').map((m) => ({ where: 'database', at: `emails row ${m.id}`, text: `${m.from_addr}\n${m.subject}\n${m.body}` })),
+      ...all('SELECT id, details FROM audit_log').map((a) => ({ where: 'audit_log', at: `row ${a.id}`, text: a.details })),
+    ].map((p) => ({ ...p, text: bare(p.text) }));
+    return { status: 200, body: needles.map((n) => places.filter((p) => p.text.includes(bare(n))).map(({ where, at }) => ({ where, at }))) };
+  }
+
   /** Reseeds the database and logs every session out. */
   function reset(): Result {
     seed(db, cfg.encrypt);
+    modelInputs.length = 0;
     run('DELETE FROM chat_messages');
     failures.clear();
     for (const [sid, s] of sessions) {
@@ -850,5 +878,5 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   };
 
   return { openSession, login, logout, me: unlocked(me), history: unlocked(history), clearHistory, invoices, ledger, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
-    revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, reset };
+    revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, leaks, reset };
 }

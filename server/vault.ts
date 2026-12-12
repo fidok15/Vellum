@@ -15,6 +15,8 @@ const KEY_RE = /\b(?:sk|pk|api|key|token|fakebank)[-_][A-Za-z0-9_-]{16,}/gi;
 export const placeholder = (cls: string) => `{{${cls.toUpperCase()}}}`;
 export const placeholdersIn = (text: string) => [...new Set(text.match(PLACEHOLDER_RE) ?? [])];
 export const mask = (value: string) => `•••• ${value.slice(-4)}`;
+/** Shown and stored in place of a text that holds the user's secret in a form the scanner cannot cut out. */
+export const HIDDEN = '•••• (tekst ukryty: zawierał dane z sejfu w nierozpoznanej postaci)';
 /** Outside text can never hold a placeholder or a model token: every "{{" gets a space, so nothing fills or decodes it. */
 export const inert = (text: string) => text.replace(/\{(?=\{)/g, '{ ');
 
@@ -53,13 +55,18 @@ function project(text: string) {
  * reduced the same way. Catches any separator scheme, letters and words between the digits included.
  * It does not catch a secret written in words, reversed, encoded or split over several messages.
  */
+const KEY_PART = 12;
 function residue(text: string, secrets: Secret[]): string[] {
   const flat = text.normalize('NFKC').toLowerCase();
   const reduced = { digits: flat.replace(/\D/g, ''), alnum: flat.replace(/[^a-z0-9]/g, '') };
   return secrets.filter((s) => {
     const by = s.class === 'api_key' ? 'alnum' : 'digits';
     const needle = s.value.toLowerCase().replace(by === 'alnum' ? /[^a-z0-9]/g : /\D/g, '');
-    return needle.length >= 8 && reduced[by].includes(needle);
+    if (needle.length < 8) return false;
+    // Words between the parts of a number vanish with the letters. The key keeps its letters, so any part of it this long counts.
+    const size = by === 'alnum' ? Math.min(needle.length, KEY_PART) : needle.length;
+    for (let i = 0; i + size <= needle.length; i++) if (reduced[by].includes(needle.slice(i, i + size))) return true;
+    return false;
   }).map((s) => s.class);
 }
 
@@ -136,7 +143,9 @@ export function display(text: string, secrets: Secret[], masked: boolean): strin
     const secret = secrets.find((s) => s.class === name.toLowerCase());
     return secret ? (masked ? mask(secret.value) : secret.value) : m;
   });
-  return masked ? scan(filled, secrets, (_cls, value) => mask(value)).text : filled;
+  if (!masked) return filled;
+  const shown = scan(filled, secrets, (_cls, value) => mask(value));
+  return shown.residual.length ? HIDDEN : shown.text; // a secret only the net sees cannot be masked in place: the whole text is withheld
 }
 
 /** One model call, one dictionary. Only the executor can turn a local placeholder into a value. */
