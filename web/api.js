@@ -1,0 +1,37 @@
+// Jedyny moduł, który rozmawia z backendem. Ten sam origin, sesja w ciasteczku HttpOnly.
+// Praca bez backendu: otwórz stronę z parametrem ?mock (ładuje mock.js o tych samych kształtach).
+
+async function http(method, path, body) {
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error('Brak połączenia z serwerem');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `Błąd serwera (${res.status})`);
+  return data;
+}
+
+const real = {
+  users: () => http('GET', '/api/users'),
+  login: (userId) => http('POST', '/api/login', { user_id: userId }),
+  me: () => http('GET', '/api/me'),
+  chat: (message) => http('POST', '/api/chat', { message }),
+  confirmAction: (id) => http('POST', `/api/actions/${encodeURIComponent(id)}/confirm`),
+  cancelAction: (id) => http('POST', `/api/actions/${encodeURIComponent(id)}/cancel`),
+  emails: () => http('GET', '/api/emails'),
+  receiveEmail: (email) => http('POST', '/api/emails', email),
+  invoices: () => http('GET', '/api/invoices'),
+  outbox: () => http('GET', '/api/outbox'),
+  vault: () => http('GET', '/api/vault'),
+  contacts: () => http('GET', '/api/contacts'),
+};
+
+export const api = new URLSearchParams(location.search).has('mock')
+  ? (await import('./mock.js')).mock
+  : real;
