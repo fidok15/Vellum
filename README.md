@@ -8,6 +8,8 @@ Użytkownikami są właściciel mikrofirmy i jego księgowa, płaci właściciel
 
 Użyj Node.js 24 lub nowszego i wykonaj `npm ci`. Skopiuj `.env.example` do `.env`, jeśli jeszcze go nie masz. Ustaw `ANTHROPIC_API_KEY` i uruchom `npm run dev`. Otwórz [Vellum](http://127.0.0.1:3000/). [Podgląd bez modelu](http://127.0.0.1:3000/?mock) korzysta z danych w przeglądarce i nie wykonuje kontroli serwera.
 
+W Dockerze: `docker compose up --build`, potem [http://localhost:3000](http://localhost:3000/). Kontener czyta `.env`, jeśli plik istnieje, i wystawia port tylko na adresie lokalnym komputera. Baza z danymi demonstracyjnymi powstaje w kontenerze przy starcie i znika razem z nim.
+
 ### Logowanie do wersji demonstracyjnej
 
 Wpisz login i hasło z tabeli, a następnie kliknij **Zaloguj się**. Wszystkie dane są fikcyjne. W podglądzie `?mock` wystarczy login z tabeli i dowolne niepuste hasło.
