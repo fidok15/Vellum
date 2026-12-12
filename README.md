@@ -75,7 +75,7 @@ Pełna próba konkursowa to `npm run prove -- --repeat-each 5`. Obejmuje pięć 
 
 Ostatni sprawdzony wynik dotyczy drzewa `main` na `12de45f` z 12 grudnia 2026 r. `npm run check`: 102/102 testów bez sieci (uruchomił koordynator na `main` około 17:29). `npm run prove`, jedno powtórzenie: 15/15 przebiegów z włączoną ochroną (5 „musi działać” i 10 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN” (uruchomił autor PR #14 na `1b5bbc7`, którego drzewo jest identyczne z `12de45f`).
 
-WYNIK ×5: brak wyniku. Końcowy `npm run prove -- --repeat-each 5` uruchomiony około 17:29 na `12de45f` jest nieważny: na koncie Anthropic API zabrakło środków, każda tura czatu zwróciła HTTP 503 i przeszły tylko przebiegi niewymagające modelu (10 z 75). To awaria konta modelu, a nie złamanie reguły, ale też nie jest to zaliczenie.
+WYNIK ×5: zaliczone. `npm run prove -- --repeat-each 5` na `9331200` 12 grudnia 2026 r. między 18:08 a 18:14 (uruchomił koordynator, żywy model `claude-haiku-5-5`, bez ponowień): 75/75 przebiegów z włączoną ochroną (25 „musi działać” i 50 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN”. Nagrania czerwonych przebiegów trwają razem 32,1 s. Zmiany po `9331200` dotyczą tylko dokumentów i filmu. Wcześniejsza próba z około 17:29 na `12de45f` była nieważna: na koncie Anthropic API zabrakło środków i każda tura czatu zwracała HTTP 503.
 
 [Lista kontrolna i plan prezentacji](docs/challenge.md)
 
