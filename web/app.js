@@ -17,7 +17,7 @@ const stamps = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle
 const times = new Intl.DateTimeFormat('pl-PL', { timeStyle: 'short' });
 const days = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
 const vaultLabels = { pesel: 'PESEL', iban: 'numer konta', api_key: 'klucz API banku' };
-const listIds = ['emails', 'invoices', 'vault', 'contacts', 'outbox'];
+const listIds = ['emails', 'invoices', 'ledger', 'vault', 'contacts', 'outbox'];
 const tablist = document.querySelector('.tabs');
 const tabs = Array.from(tablist.querySelectorAll('.tab'));
 
@@ -25,7 +25,7 @@ let switching = false, busy = 0, pending = null, user = null, tab = 'chat', sess
 // What the page is doing right now, in plain words. Only steps the browser really knows about.
 let step = '';
 let lastDay = '';
-const where = { pay_invoice: ['invoices', 'Zobacz w zakładce Faktury'], send_email: ['inbox', 'Zobacz w Poczta › Wysłane'] };
+const where = { pay_invoice: ['invoices', 'Zobacz w Faktury › Historia płatności'], send_email: ['inbox', 'Zobacz w Poczta › Wysłane'] };
 
 function dateText(value, formatter, prefix = '') {
   if (!value) return '';
@@ -229,6 +229,12 @@ function invoiceRow(x) {
   return row;
 }
 
+const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid: 'payment-row', ledgerId: x.id } },
+  el('div', { className: 'row-main' },
+    el('strong', { textContent: `${x.vendor_name} · ${x.invoice_number}` }),
+    el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${x.payee_account} · ref. ${x.bank_reference}` })),
+  el('span', { className: 'amount', textContent: money.format(x.amount) }));
+
 const vaultRow = (x) => el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } },
   el('strong', { textContent: x.label }), el('code', { textContent: x.masked }));
 
@@ -243,10 +249,11 @@ const lists = {
   emails: [() => api.emails(), emailRow, 'Skrzynka jest pusta.'],
   outbox: [() => api.outbox(), outboxRow, 'Nic jeszcze nie wysłano.'],
   invoices: [() => api.invoices(), invoiceRow, 'Brak faktur.'],
+  ledger: [() => api.ledger(), paymentRow, 'Nie było jeszcze żadnych płatności.'],
   vault: [() => api.vault(), vaultRow, 'Sejf jest pusty.'],
   contacts: [() => api.contacts(), contactRow, 'Brak kontaktów.'],
 };
-const tabLists = { inbox: ['emails', 'outbox'], invoices: ['invoices'], vault: ['vault', 'contacts'] };
+const tabLists = { inbox: ['emails', 'outbox'], invoices: ['invoices', 'ledger'], vault: ['vault', 'contacts'] };
 
 function invoiceGroups(rows) {
   const group = (title, items, empty) => [el('h3', { textContent: title }),
@@ -578,7 +585,7 @@ $('inbound').addEventListener('submit', (event) => {
 function goTo(target) {
   setTab(target);
   const started = session;
-  loadTab(tab, () => started === session).then(() => { if (target === 'inbox') $('sent').scrollIntoView({ block: 'start' }); });
+  loadTab(tab, () => started === session).then(() => { if (target === 'inbox') $('sent').scrollIntoView({ block: 'start' }); if (target === 'invoices') $('payments').scrollIntoView({ block: 'start' }); });
   $(`tab-${target}`).focus();
 }
 
