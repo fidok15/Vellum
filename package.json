@@ -17,7 +17,7 @@
     "red:authz": "node scripts/prove.mjs red authz",
     "prove": "node scripts/prove.mjs",
     "dev": "node --env-file-if-exists=.env server/main.ts",
-    "check": "node --test server/check.test.ts server-next/check.test.ts"
+    "check": "node --test server/check.test.ts server/keys.test.ts server-next/check.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
