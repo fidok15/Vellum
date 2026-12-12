@@ -43,8 +43,21 @@ Każdy czerwony przebieg wyłącza jedną ochronę. W teście kwarantanny sterow
 4. Lokalna symulacja na kopii salda i faktur wylicza wynik operacji oraz zakres danych dla odbiorcy. Bez wywołania banku i bez odczytywania jawnych wartości przez symulator. Użytkownik widzi przewidywane skutki przed kliknięciem. Serwer wiąże podgląd ze zgodą, sprawdza saldo przed wykonaniem i porównuje skrót przewidywanego stanu z rzeczywistym po operacji.
 5. Parametry, symulację i podsumowanie zgody chroni AES-256-GCM. Zgoda dotyczy jednej operacji, użytkownika i sesji. Wygasa po pięciu minutach lub restarcie procesu. Dopiero przy wykonaniu aplikacja podstawia lokalne dane dla dozwolonego kontaktu.
 6. Po zapisie serwer porównuje przelew lub wiadomość z planem. Rozbieżność powoduje wycofanie lokalnych zmian. Paragon zgody zawiera skrót identyfikatora powiązanego ze zdarzeniem w audycie. To potwierdzenie aplikacji, bez niezależnego podpisu banku.
-7. W zakładce **Wysłane** serwer wskazuje, które pełne wartości z sejfu znalazły się w zapisanym temacie lub treści. Domyślnie widać tylko końcówki. Właściciel może wybrać **Pokaż, co otrzymał odbiorca** i ponownie podać hasło, aby zobaczyć pełną wiadomość przez 15 sekund. Obowiązuje wspólny limit prób z logowaniem. Audyt zapisuje identyfikator wiadomości i rodzaje ujawnionych danych bez ich wartości.
-8. Opcjonalny Langfuse w `server/` otrzymuje metadane. Do śladów nie dołączamy wiadomości ani odpowiedzi modeli.
+7. W zakładce **Poczta**, w sekcji **Wysłane**, serwer wskazuje, które pełne wartości z sejfu znalazły się w zapisanym temacie lub treści. Domyślnie widać tylko końcówki. Właściciel może wybrać **Pokaż, co otrzymał odbiorca** i ponownie podać hasło, aby zobaczyć pełną wiadomość przez 15 sekund. Obowiązuje wspólny limit prób z logowaniem. Audyt zapisuje identyfikator wiadomości i rodzaje ujawnionych danych bez ich wartości.
+8. Pod wiadomością, która zawierała dane z sejfu, czat pokazuje linię „Model w chmurze zobaczył: …”. To tekst z tego samego wywołania `redact()`, którym serwer przygotował wejście planisty, z czytelnym znacznikiem w miejscu tokenu, np. „[PESEL ukryty]”. Panel zgody na e-mail mówi, kto dostaje pełną wartość (odbiorca), kto tylko znacznik (model) i co pokazuje ekran (maskę).
+9. Opcjonalny Langfuse w `server/` otrzymuje metadane. Do śladów nie dołączamy wiadomości ani odpowiedzi modeli.
+
+## Zapisana rozmowa
+
+Czat zapisuje każdą turę w tabeli `chat_messages`: wiadomość użytkownika, odpowiedź asystenta oraz wynik potwierdzenia lub odrzucenia działania. Po przeładowaniu strony i po ponownym zalogowaniu wątek wraca z datami i godzinami. **Wyczyść historię** usuwa zapisane wiadomości zalogowanego użytkownika po dodatkowym potwierdzeniu i zapisuje to w audycie. `GET /api/history` zwraca najwyżej 100 ostatnich wiadomości właściciela danych sesji, `POST /api/history/clear` je usuwa.
+
+Ograniczenia:
+
+- Serwer zapisuje tekst po `redact()`, czyli ze znacznikami zamiast wartości z sejfu. Rozpoznawane są tylko wartości z sejfu użytkownika oraz dane o kształcie PESEL, IBAN lub klucza. Inne dane osobowe wpisane w czacie zostają w bazie jawnie.
+- Zapisany wątek służy tylko do wyświetlania. Planista dostaje wyłącznie historię z pamięci bieżącej sesji (do 12 wiadomości), tak jak wcześniej. Po restarcie serwera lub ponownym zalogowaniu model nie pamięta wcześniejszej rozmowy, choć ekran ją pokazuje.
+- Etykiety „Przygotowane” i „Odmowa” są widoczne tylko w bieżącej sesji. Zapisany wątek przechowuje sam tekst.
+- Przy `SAFEGUARD_AUTHZ=off` historia, jak inne odczyty, należy do pierwszego właściciela danych w sesji, więc kolejny użytkownik tej sesji ją zobaczy. Z włączoną ochroną każdy użytkownik widzi tylko swoje wiadomości.
+- Brak limitu czasu przechowywania. Tabela nie jest szyfrowana.
 
 ## Testy
 
