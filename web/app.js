@@ -80,7 +80,7 @@ function sync() {
 }
 
 function tickExpiry() {
-  const left = pending ? Math.max(0, Date.parse(pending.expires_at) - Date.now()) : 0;
+  const left = pending ? Math.max(0, new Date(pending.expires_at).getTime() - Date.now()) : 0;
   const text = !pending ? '' : left === 0 ? 'Czas na decyzję minął. Poproś asystenta jeszcze raz.'
     : `Wygasa za ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')} (o ${dateText(pending.expires_at, times)})`;
   if ($('pending-expires').textContent !== text) $('pending-expires').textContent = text;

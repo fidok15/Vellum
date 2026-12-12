@@ -1817,3 +1817,14 @@ textarea {
   color: var(--text-primary);
   font-size: 13px;
 }
+
+@media (max-width: 740px) {
+  .account {
+    gap: 2px;
+    font-size: 12.5px;
+  }
+
+  .account .btn {
+    padding-inline: 6px;
+  }
+}
