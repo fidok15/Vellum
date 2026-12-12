@@ -11,7 +11,7 @@ import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, l
 import type { CallMeta, Context, IntentInput, Mail, Msg, Plan, PlannerInput } from './llm.ts';
 import { noopTracer, safe } from './tracing.ts';
 import type { Trace, Tracer } from './tracing.ts';
-import { HIDDEN, display, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
+import { HIDDEN, display, displayOwn, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
 import type { Secret } from './vault.ts';
 
 export type Config = {
@@ -168,6 +168,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   /** SAFEGUARD_VAULT, UI side: masks instead of values in everything the browser gets. */
   const show = (text: string, userId: string, keys: Keyring) => display(text, secretsOf(userId, keys), cfg.vault);
+  /** The owner's own mail views: full text, except that the bank API key is masked wherever it appears. */
+  const own = (text: string, userId: string, keys: Keyring) => (cfg.vault ? displayOwn(text, secretsOf(userId, keys)) : text);
 
   /**
    * SAFEGUARD_VAULT, model side: the one door every model call goes through. Secrets in the input are replaced by
@@ -307,7 +309,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!p) return null;
     const inv = p.kind === 'pay_invoice' ? findInvoice(p.params.invoice_id, p.user_id) : undefined;
     return { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at,
-      ...(inv && sha(inv.vendor_iban) === p.params.iban_hash && { payee_account: inv.vendor_iban }) };
+      ...(inv && sha(inv.vendor_iban) === p.params.iban_hash && { payee_account: inv.vendor_iban }),
+      // The owner checks exactly what the recipient will get. Built here for the browser only; no model, log or saved chat text gets it.
+      ...(p.kind === 'send_email' && cfg.vault && { full_summary: own(p.summary, p.user_id, keys) }) };
   };
 
   function openedProposal(row: Row) {
@@ -333,7 +337,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   };
   const mailView = (m: Row, owner: string, keys: Keyring) => {
     const mail = openMail(keys, m);
-    return { id: m.id, from: show(mail.from_addr, owner, keys), subject: show(mail.subject, owner, keys), body: show(mail.body, owner, keys), received_at: m.received_at };
+    // Masked by default; full_* is what the page shows after the owner clicks the eye. No model, log or chat text gets it.
+    return { id: m.id, from: show(mail.from_addr, owner, keys), subject: show(mail.subject, owner, keys), body: show(mail.body, owner, keys), received_at: m.received_at,
+      full_subject: own(mail.subject, owner, keys), full_body: own(mail.body, owner, keys) };
   };
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
@@ -342,7 +348,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   const ledger = (sid: string) => forOwner(sid, (o) => all(`SELECT l.id, l.created_at, i.number, v.name AS vendor_name, l.amount_cents, l.payee_iban, l.bank_reference
     FROM ledger l JOIN invoices i ON i.id = l.invoice_id JOIN vendors v ON v.id = l.vendor_id WHERE l.user_id = ? ORDER BY l.id DESC`, o)
     .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: l.payee_iban, bank_reference: l.bank_reference })));
-  const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
+  const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value,
+    ...(s.class !== 'api_key' && { value: s.value }) }))); // value: for the owner's eye button; the bank key never leaves the server
   const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
   const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => redact(`${mail.subject}\n${mail.body}`, secrets).own;
 
@@ -352,7 +359,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       .map(m => {
         const mail = openOutbox(keys, m);
         return { id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, sent_at: m.sent_at,
-          subject: display(mail.subject, secrets, true), body: display(mail.body, secrets, true), sent_classes: sentClasses(mail, secrets) };
+          subject: display(mail.subject, secrets, true), body: display(mail.body, secrets, true), sent_classes: sentClasses(mail, secrets),
+          full_subject: own(mail.subject, owner, keys), full_body: own(mail.body, owner, keys) };
       });
   });
 

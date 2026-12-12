@@ -138,6 +138,12 @@ export function resolve(text: string, secrets: Secret[], trustedFor: string[], e
 }
 
 /** What the UI gets: masks (or, with the vault switched off, the raw values). */
+/** The owner's own view of a text: every recognised secret in full, except the bank API key, which stays masked. */
+export function displayOwn(text: string, secrets: Secret[]): string {
+  const shown = scan(display(text, secrets, false), secrets, (cls, value) => (cls === 'api_key' ? mask(value) : value));
+  return shown.residual.includes('api_key') ? HIDDEN : shown.text;
+}
+
 export function display(text: string, secrets: Secret[], masked: boolean): string {
   const filled = text.replace(PLACEHOLDER_RE, (m, name: string) => {
     const secret = secrets.find((s) => s.class === name.toLowerCase());

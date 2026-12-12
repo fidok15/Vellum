@@ -91,7 +91,7 @@
         </div>
         <div class="sheet" id="sent">
           <h2>Wysłane</h2>
-          <p class="hint">E-maile wysłane po Twoim potwierdzeniu. Dane z sejfu widać tu tylko jako końcówkę.</p>
+          <p class="hint">E-maile wysłane po Twoim potwierdzeniu. Dane z sejfu widać jako końcówkę; pełną treść pokazuje przycisk „Pokaż pełne dane”.</p>
           <ul id="outbox" class="rows" data-testid="outbox-list"></ul>
         </div>
         <details class="sheet demo" id="demo-tool" data-testid="demo-tool">
@@ -133,7 +133,7 @@
           <h2>Sejf</h2>
           <p class="hint">Każda dana z sejfu ma trzy postacie:</p>
           <ol class="states">
-            <li><strong>Na ekranie</strong> widzisz tylko maskę z końcówką, np. •••• 0120.</li>
+            <li><strong>Na ekranie</strong> widzisz maskę z końcówką, np. •••• 0120. Pełną wartość pokazuje przycisk „Pokaż pełne dane”, bez hasła. Klucza API banku nie da się odsłonić.</li>
             <li><strong>Model w chmurze</strong> dostaje znacznik w rodzaju [PESEL ukryty]. Podmiana dzieje się lokalnie, zanim tekst opuści serwer.</li>
             <li><strong>Pełną wartość</strong> dostaje tylko zaufany kontakt, dopiero po Twoim potwierdzeniu.</li>
           </ol>
@@ -319,6 +319,7 @@
           <h2 id="pending-title" tabindex="-1">Działanie czeka na Twoją decyzję</h2>
           <p id="pending-summary" data-testid="pending-summary"></p>
           <p id="pending-payee" data-testid="pending-payee" hidden></p>
+          <details id="pending-full" data-testid="pending-full" hidden><summary>Pokaż pełne dane, które otrzyma odbiorca</summary><p id="pending-full-text"></p><p class="hint">Widzisz je tylko Ty. Model w chmurze dostał same znaczniki.</p></details>
           <div id="preview" data-testid="simulation" hidden></div>
           <ul id="pending-data" class="pending-data" hidden></ul>
           <p class="pending-note">Nic się nie stanie, dopóki nie klikniesz „Potwierdź”.</p>

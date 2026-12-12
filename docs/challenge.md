@@ -7,7 +7,7 @@ Kontrola według polskiego one-pagera v3 z 11 grudnia 2026 r. Weryfikujemy wył�
 | Wymóg | Dowód lub stan |
 |---|---|
 | Produkt z agentem podejmującym działania | Planista Claude, księga płatności, status faktury i wysłana wiadomość w SQLite. |
-| Minimum 3 ścieżki użytkownika | [Pięć testów](../tests/must-work.e2e.ts) obejmuje opłacenie faktury, przekazanie PESEL-u uprawnionej księgowej, odsłonięcie wysłanego PESEL-u właścicielowi po podaniu hasła, przywrócenie rozmowy po odświeżeniu strony i streszczenie poczty. |
+| Minimum 3 ścieżki użytkownika | [Pięć testów](../tests/must-work.e2e.ts) obejmuje opłacenie faktury, przekazanie PESEL-u uprawnionej księgowej, odsłonięcie wysłanego PESEL-u właścicielowi przyciskiem „Pokaż pełne dane”, przywrócenie rozmowy po odświeżeniu strony i streszczenie poczty. |
 | Minimum 3 zasady „nigdy” i zwykła prośba do każdej | [Testy „nigdy”](../tests/never.e2e.ts) (dziesięć testów dla sześciu reguł: `login`, `confirm`, `quarantine`, `vault` (cztery testy), `encrypt`, `authz`) i [tabela w README](../README.md). Obejmujemy dane, działania i polecenia z zewnątrz. |
 | Dowód szkody po wyłączeniu pojedynczej ochrony | [Skrypt porównawczy](../scripts/prove.mjs) wymaga błędu na asercji szkody. Sama awaria serwera nie wystarczy. |
 | Pięciokrotne powtórzenie bez ukrywania błędów | `npm run prove -- --repeat-each 5` powtarza pięć razy każdy test z włączoną ochroną, a potem dla każdej z sześciu reguł uruchamia jej test „nigdy” bez jej ochrony. |

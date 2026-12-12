@@ -46,6 +46,9 @@ function sync() {
   $('pending').hidden = pending === null;
   $('pending-summary').textContent = pending?.summary ?? '';
   // Full payee account: sent by the server next to the summary, never part of the chat text or of any model input.
+  $('pending-full').hidden = !pending?.full_summary;
+  $('pending-full').open = false;
+  $('pending-full-text').textContent = pending?.full_summary ?? '';
   $('pending-payee').hidden = !pending?.payee_account;
   $('pending-payee').textContent = pending?.payee_account ? `Rachunek odbiorcy: ${account(pending.payee_account)}` : '';
   const preview = pending?.preview;
@@ -68,7 +71,7 @@ function sync() {
   $('pending-data').replaceChildren(...(disclosed ? [
     el('li', { textContent: `Odbiorca wiadomości dostanie pełną wartość: ${disclosed}.` }),
     el('li', { textContent: 'Model w chmurze widział tylko znacznik zamiast tej wartości.' }),
-    el('li', { textContent: 'Na ekranie widać tylko maskę z końcówką.' }),
+    el('li', { textContent: 'Na ekranie widać maskę. Pełne dane pokazuje przycisk poniżej.' }),
   ] : []));
   document.body.toggleAttribute('data-login', !user || switching);
   $('login-view').hidden = !!user && !switching;
@@ -214,7 +217,21 @@ function messageRow(who, stamp, subject, body, dataset) {
     el('p', { className: 'row-body', textContent: body }));
 }
 
-const emailRow = (x) => messageRow(x.from, x.received_at, x.subject, x.body, { testid: 'email-item', emailId: x.id });
+/** Oczko: pełne dane trafiają na stronę dopiero po kliknięciu właściciela. swaps: [element, maska, pełna wartość]. */
+function eye(row, swaps) {
+  if (swaps.every(([, masked, full]) => full == null || full === masked)) return row;
+  let on = false;
+  const button = el('button', { type: 'button', className: 'btn ghost small', textContent: 'Pokaż pełne dane' });
+  button.addEventListener('click', () => {
+    on = !on;
+    button.textContent = on ? 'Ukryj pełne dane' : 'Pokaż pełne dane';
+    for (const [node, masked, full] of swaps) node.textContent = on ? full ?? masked : masked;
+  });
+  row.append(button);
+  return row;
+}
+const mailEye = (row, x) => eye(row, [[row.querySelector('.row-title'), x.subject, x.full_subject], [row.querySelector('.row-body'), x.body, x.full_body]]);
+const emailRow = (x) => mailEye(messageRow(x.from, x.received_at, x.subject, x.body, { testid: 'email-item', emailId: x.id }), x);
 function outboxRow(x) {
   const who = `Do: ${x.to}`;
   const dataset = { testid: 'outbox-item' };
@@ -222,41 +239,8 @@ function outboxRow(x) {
   if (!x.sent_classes?.length) return row;
 
   const classes = x.sent_classes.map(key => vaultLabels[key]).join(', ');
-  const open = el('button', { type: 'button', className: 'btn ghost', textContent: 'Pokaż, co otrzymał odbiorca' });
-  const password = el('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const submit = el('button', { type: 'submit', className: 'btn primary wide', textContent: 'Pokaż na 15 sekund' });
-  const error = el('p', { role: 'alert', className: 'note error wide' });
-  const form = el('form', { className: 'fields', hidden: true, method: 'post' },
-    el('label', { className: 'wide' }, 'Hasło', password), submit, error);
-  row.append(el('p', { className: 'note', textContent: `Odbiorca otrzymał pełne dane: ${classes}. Na ekranie widać tylko końcówkę.` }), open, form);
-  open.addEventListener('click', () => {
-    open.hidden = true;
-    form.hidden = false;
-    password.focus();
-  });
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = true;
-    error.textContent = '';
-    try {
-      const mail = await api.revealOutbox(x.id, password.value);
-      if (!row.isConnected) return;
-      const full = messageRow(who, x.sent_at, mail.subject, mail.body, dataset);
-      full.append(el('p', { role: 'status', className: 'note', textContent: 'Pełna treść zniknie po 15 sekundach.' }));
-      form.hidden = true;
-      open.hidden = false;
-      row.replaceWith(full);
-      setTimeout(() => full.replaceWith(row), 15_000);
-    } catch (err) {
-      error.textContent = err.message;
-      password.focus();
-    } finally {
-      password.value = '';
-      submit.disabled = false;
-    }
-  });
-  return row;
+  row.append(el('p', { className: 'note', textContent: `Odbiorca otrzymał pełne dane: ${classes}.` }));
+  return mailEye(row, x);
 }
 
 function invoiceRow(x) {
@@ -284,8 +268,10 @@ const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid
     el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${account(x.payee_account)} · ref. ${x.bank_reference}` })),
   el('span', { className: 'amount', textContent: money.format(x.amount) }));
 
-const vaultRow = (x) => el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } },
-  el('strong', { textContent: x.label }), el('code', { textContent: x.masked }));
+function vaultRow(x) {
+  const code = el('code', { textContent: x.masked });
+  return eye(el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
+}
 
 function contactRow(x) {
   const trusted = Array.isArray(x.trusted_for) ? x.trusted_for.map((key) => vaultLabels[key]).filter(Boolean) : [];

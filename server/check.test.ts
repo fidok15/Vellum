@@ -505,7 +505,8 @@ test('outbox proves what was sent and reveals the stored text only to its reauth
   await confirmed(ala, 'Wyślij PESEL do księgowej');
   const [row] = body(app.outbox(ala));
   assert.deepEqual(row.sent_classes, ['pesel']);
-  assert.ok(!JSON.stringify(row).includes(SEED_SECRETS.ala.pesel));
+  assert.ok(!JSON.stringify({ ...row, full_subject: '', full_body: '' }).includes(SEED_SECRETS.ala.pesel), 'masked by default');
+  assert.ok(row.full_body.includes(SEED_SECRETS.ala.pesel), 'the eye button gets the full text');
   const wrong = app.revealOutbox(ala, row.id, 'incorrect');
   assert.equal(wrong.status, 401);
   assert.deepEqual(Object.keys(body(wrong)), ['error']);
@@ -622,7 +623,13 @@ test('VAULT on: no API response, audit detail, trace payload or stdout line cont
   assert.ok(payloads.length > 10);
   assert.doesNotMatch(JSON.stringify(payloads), /model_input|zapamiętaj|Twój PESEL|poczta.example|{{V_|{{PESEL}}|Dane do rozliczenia/);
   for (const [where, dump] of [['API responses', JSON.stringify(responses)], ['trace payloads', JSON.stringify(payloads)], ['stdout', printed.join('\n')]]) {
-    for (const secret of ALL_SECRETS) assert.ok(!dump.includes(secret), `${where} must not contain a raw secret`);
+    // The owner's own views carry full values for the eye button; the bank API key and every chat reply never do.
+    const banned = where === 'API responses' ? Object.values(SEED_SECRETS).map((s) => s.api_key) : ALL_SECRETS;
+    for (const secret of banned) assert.ok(!dump.includes(secret), `${where} must not contain a raw secret`);
+  }
+  {
+    const replies = JSON.stringify(responses.map((r: any) => r?.body?.reply));
+    for (const secret of ALL_SECRETS) assert.ok(!replies.includes(secret), 'chat replies must not contain a raw secret');
   }
   for (const user of ['ala', 'bartek', 'celina']) assert.ok(!JSON.stringify(payloads).includes(`${user}@poczta.example`), "no user's e-mail address in traces");
 });
@@ -776,7 +783,8 @@ test('verifier gets only a masked request and a minimal catalog, and cannot gran
   const proposal = body(await app.chat(sid, 'Wyślij PESEL ' + SEED_SECRETS.ala.pesel + ' do księgowej')).pending_action;
   assert.deepEqual(proposal.preview, { balance_before: 500000, balance_after: 500000, payments: 0, invoices_paid: 0, emails: 1, disclosed: ['pesel'] });
   assert.doesNotMatch(JSON.stringify(inputs), /history|emails|trusted_for|variables|amount_pln|subject|body|@|\d{11}/);
-  assert.ok(!JSON.stringify(proposal).includes(SEED_SECRETS.ala.pesel));
+  assert.ok(proposal.full_summary.includes(SEED_SECRETS.ala.pesel), 'the consent card can show the owner the full value');
+  assert.ok(!JSON.stringify({ ...proposal, full_summary: '' }).includes(SEED_SECRETS.ala.pesel));
   assert.equal(app.cancelAction(sid, proposal.id).status, 200);
   const next = await app.chat(sid, 'Wyślij PESEL i konto do księgowej');
   assert.equal(body(next).pending_action, null);
