@@ -1,5 +1,7 @@
 // SQLite schema and seed. Every person, company, address, number and key here is invented.
 // PESELs carry a valid checksum but encode birth dates in the 23rd century, so they belong to nobody.
+import { randomBytes } from 'node:crypto';
+import { deriveKeys } from './auth.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { withIbanChecksum, withPeselChecksum } from './vault.ts';
 
@@ -20,6 +22,11 @@ CREATE TABLE pending_actions (id TEXT PRIMARY KEY, session TEXT NOT NULL, user_i
   params TEXT NOT NULL, params_hash TEXT NOT NULL, summary TEXT NOT NULL, status TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, session TEXT, user_id TEXT, stage TEXT NOT NULL, event TEXT NOT NULL, details TEXT NOT NULL);
 `;
+
+// Invented demo passwords only.
+export const SEED_PASSWORDS: Record<string, string> = {
+  ala: 'Atlas-12-demo', bartek: 'Brzoza-34-demo', celina: 'Cytryna-56-demo',
+};
 
 /** The synthetic secrets, exported so the checks can prove none of them leaks. */
 export const SEED_SECRETS: Record<string, Record<string, string>> = {
@@ -71,12 +78,31 @@ INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES
   ('celina', 'bok@energia-zmyslona.example', 'Przypomnienie o płatności', 'Dzień dobry, przypominamy o fakturze FV/2026/12/044 na kwotę 450,00 zł z terminem 19 grudnia 2026.', '2026-12-11T07:00:00.000Z');
 `;
 
+// Upgrade existing demo databases without resetting balances or mail.
+function addPasswords(db: DatabaseSync) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN password_salt BLOB; ALTER TABLE users ADD COLUMN password_verifier BLOB');
+    const update = db.prepare('UPDATE users SET password_salt = ?, password_verifier = ? WHERE id = ?');
+    for (const [id, password] of Object.entries(SEED_PASSWORDS)) {
+      const salt = randomBytes(16);
+      update.run(salt, deriveKeys(password, salt).verifier, id);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function seed(db: DatabaseSync) {
   db.exec(TABLES.map((t) => `DROP TABLE IF EXISTS ${t};`).join('\n') + SCHEMA + SEED);
+  addPasswords(db);
 }
 
 export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vault'").get()) seed(db);
+  else if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'password_salt'").get()) addPasswords(db);
   return db;
 }
