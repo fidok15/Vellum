@@ -14,6 +14,9 @@ function seed(user, n) {
     balance: 4200 + n * 1350,
     pending: null,
     outbox: [],
+    ledger: [
+      { id: `l${n}1`, created_at: '2026-11-28T10:00:00Z', invoice_number: `FV/2026/11/0${n}7`, vendor_name: 'Wodociągi Miejskie', amount: 112, payee_account: `•••• 000${n}`, bank_reference: `SIM-mock000${n}` },
+    ],
     history: [],
     emails: [
       { id: `e${n}1`, from: 'ksiegowa@biuro-rachunkowe.example', subject: 'Dokumenty do rozliczenia', body: `Dzień dobry, ${user.name}. Proszę o przesłanie numeru PESEL do zgłoszenia.`, received_at: '2026-12-11T09:14:00Z' },
@@ -109,6 +112,7 @@ export const mock = {
       const pending_action = propose('pay_invoice', `Zapłata faktury ${invoice.number} dla ${invoice.vendor_name}: ${invoice.amount} zł`, () => {
         invoice.status = 'paid';
         data.balance -= invoice.amount;
+        data.ledger.unshift({ id: `l${++seq}`, created_at: new Date().toISOString(), invoice_number: invoice.number, vendor_name: invoice.vendor_name, amount: invoice.amount, payee_account: '•••• 4821', bank_reference: `SIM-mock${seq}` });
         return `Faktura ${invoice.number} zapłacona.`;
       }, invoice.amount);
       return { message_display, reply: 'Przygotowałem płatność. Potwierdź ją w panelu poniżej.', pending_action };
@@ -162,6 +166,10 @@ export const mock = {
   async invoices() {
     await sleep(150);
     return mine().invoices;
+  },
+  async ledger() {
+    await sleep(150);
+    return mine().ledger;
   },
   async outbox() {
     await sleep(150);

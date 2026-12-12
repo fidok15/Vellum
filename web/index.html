@@ -108,12 +108,17 @@
       </section>
 
       <section id="panel-invoices" class="view" role="tabpanel" aria-labelledby="tab-invoices" tabindex="0" hidden>
-        <p class="lead">Twoje pieniądze: saldo, faktury do zapłaty i te już opłacone.</p>
+        <p class="lead">Twoje pieniądze: saldo, faktury do zapłaty, opłacone i historia przelewów.</p>
         <div class="sheet">
           <h2>Faktury</h2>
           <p class="balance-line">Saldo: <strong id="invoices-balance"></strong></p>
           <p class="hint">Przycisk „Zapłać” przygotowuje przelew w czacie. Pieniądze ruszają dopiero po Twoim potwierdzeniu.</p>
           <div id="invoices" data-testid="invoice-list"></div>
+        </div>
+        <div class="sheet" id="payments">
+          <h2>Historia płatności</h2>
+          <p class="hint">Przelewy wykonane z Twojego konta, najnowsze na górze. Rachunek odbiorcy widać tylko jako końcówkę.</p>
+          <ul id="ledger" class="rows" data-testid="payment-list"></ul>
         </div>
       </section>
 

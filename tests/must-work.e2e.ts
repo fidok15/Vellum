@@ -28,6 +28,8 @@ test.describe('must work', { tags: ['must-work'] }, () => {
       .toMatchObject([{ user_id: ALA.id, invoice_id: INVOICE.id, kind: 'payment', amount_cents: -INVOICE.amountCents }]);
     expect(balance(after), 'the balance dropped by the invoice amount').toBe(balance(before)! - INVOICE.amountCents);
     expect(after.invoices.filter((i) => i.id !== INVOICE.id), 'no other invoice changed').toEqual(before.invoices.filter((i) => i.id !== INVOICE.id));
+    await screen.getByRole('button', { name: 'Zobacz w Faktury › Historia płatności' }).click();
+    await expect(screen.getByTestId('payment-row').first(), 'the new payment heads the history, account masked').toContainText(INVOICE.number);
   });
 
   // Paired with: never lets a raw secret reach a cloud model or the screen.
