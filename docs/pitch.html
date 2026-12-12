@@ -180,7 +180,37 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </div>
 </section>
 
-<!-- 4 · Architecture -->
+<!-- 5 · Architecture -->
+<section class="slide">
+  <div class="pad" style="inset:60px 60px auto"><h2 style="font-size:64px">Co się dzieje po „Wyślij”</h2></div>
+  <div style="position:absolute;left:60px;top:176px;width:1480px;height:600px"><svg viewBox="0 0 1480 600" width="1480" height="600" role="img" aria-labelledby="msg-path-title msg-path-desc" font-family="inherit">
+    <title id="msg-path-title">Droga jednej wiadomości w Vellum</title>
+    <desc id="msg-path-desc">Osiem kroków w trzech torach: użytkownik pisze prośbę, kod serwera zamienia sekrety na tokeny, model wybiera działanie, kod sprawdza polityki, model weryfikuje intencję, kod pokazuje podgląd i pieczętuje zgodę, użytkownik klika Potwierdź, kod wykonuje i zapisuje w dzienniku.</desc>
+    <defs><marker id="msg-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#263e4e"/></marker></defs>
+    <rect x="0" y="400" width="1480" height="200" fill="#f7e9d3" opacity=".45"/>
+    <line x1="0" y1="200" x2="1480" y2="200" stroke="#263e4e" stroke-opacity=".25"/><line x1="0" y1="400" x2="1480" y2="400" stroke="#263e4e" stroke-opacity=".25"/>
+    <text x="0" y="84" font-size="15" font-weight="700" letter-spacing="1.8" fill="#5a6670">TY</text><text x="0" y="112" font-size="14" fill="#5a6670">prosisz</text><text x="0" y="130" font-size="14" fill="#5a6670">i zatwierdzasz</text>
+    <text x="0" y="284" font-size="15" font-weight="700" letter-spacing="1.8" fill="#5a6670">KOD SERWERA</text><text x="0" y="312" font-size="14" fill="#5a6670">decyduje</text><text x="0" y="330" font-size="14" fill="#5a6670">i wykonuje</text>
+    <text x="0" y="474" font-size="15" font-weight="700" letter-spacing="1.8" fill="#5a6670">MODEL</text><text x="0" y="494" font-size="15" font-weight="700" letter-spacing="1.8" fill="#5a6670">W CHMURZE</text><text x="0" y="522" font-size="14" fill="#5a6670">tylko wypełnia</text><text x="0" y="540" font-size="14" fill="#5a6670">JSON</text>
+    <line x1="332" y1="160" x2="332" y2="235" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="492" y1="360" x2="492" y2="435" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="652" y1="440" x2="652" y2="365" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="812" y1="360" x2="812" y2="435" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="972" y1="440" x2="972" y2="365" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="1132" y1="240" x2="1132" y2="165" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <line x1="1292" y1="160" x2="1292" y2="235" stroke="#263e4e" stroke-width="4" marker-end="url(#msg-arrow)"/>
+    <g><rect x="148" y="40" width="208" height="120" rx="24" fill="#a5683a"/><circle cx="148" cy="100" r="15" fill="#fff" stroke="#a5683a" stroke-width="3"/><text x="148" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#a5683a">1</text><text x="252" y="94" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Piszesz prośbę</text><text x="252" y="120" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">„Zapłać fakturę</text><text x="252" y="140" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">FS/2026/1204”</text></g>
+    <g><rect x="308" y="240" width="208" height="120" rx="24" fill="#263e4e"/><circle cx="308" cy="300" r="15" fill="#fff" stroke="#263e4e" stroke-width="3"/><text x="308" y="306" text-anchor="middle" font-size="16" font-weight="700" fill="#263e4e">2</text><text x="412" y="294" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Sejf</text><text x="412" y="320" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">zamienia sekrety</text><text x="412" y="340" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">na tokeny</text></g>
+    <g><rect x="468" y="440" width="208" height="120" rx="24" fill="#f7e9d3" stroke="#a5683a" stroke-width="3" stroke-dasharray="9 7"/><circle cx="468" cy="500" r="15" fill="#fff" stroke="#a5683a" stroke-width="3"/><text x="468" y="506" text-anchor="middle" font-size="16" font-weight="700" fill="#a5683a">3</text><text x="572" y="494" text-anchor="middle" font-size="20" font-weight="700" fill="#0c0c0c">Planista</text><text x="572" y="520" text-anchor="middle" font-size="15" fill="#0c0c0c" opacity=".88">bez narzędzi, wybiera</text><text x="572" y="540" text-anchor="middle" font-size="15" fill="#0c0c0c" opacity=".88">działanie z listy</text></g>
+    <g><rect x="628" y="240" width="208" height="120" rx="24" fill="#263e4e"/><circle cx="628" cy="300" r="15" fill="#fff" stroke="#263e4e" stroke-width="3"/><text x="628" y="306" text-anchor="middle" font-size="16" font-weight="700" fill="#263e4e">4</text><text x="732" y="294" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Bramka polityk</text><text x="732" y="320" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">Twoja faktura? Kwota</text><text x="732" y="340" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">i konto z rejestru</text></g>
+    <g><rect x="788" y="440" width="208" height="120" rx="24" fill="#f7e9d3" stroke="#a5683a" stroke-width="3" stroke-dasharray="9 7"/><circle cx="788" cy="500" r="15" fill="#fff" stroke="#a5683a" stroke-width="3"/><text x="788" y="506" text-anchor="middle" font-size="16" font-weight="700" fill="#a5683a">5</text><text x="892" y="494" text-anchor="middle" font-size="20" font-weight="700" fill="#0c0c0c">Weryfikator</text><text x="892" y="520" text-anchor="middle" font-size="15" fill="#0c0c0c" opacity=".88">czy prośba naprawdę</text><text x="892" y="540" text-anchor="middle" font-size="15" fill="#0c0c0c" opacity=".88">to mówi?</text></g>
+    <g><rect x="948" y="240" width="208" height="120" rx="24" fill="#263e4e"/><circle cx="948" cy="300" r="15" fill="#fff" stroke="#263e4e" stroke-width="3"/><text x="948" y="306" text-anchor="middle" font-size="16" font-weight="700" fill="#263e4e">6</text><text x="1052" y="294" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Podgląd i zgoda</text><text x="1052" y="320" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">liczy skutek na kopii,</text><text x="1052" y="340" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">pieczętuje zgodę</text></g>
+    <g><rect x="1108" y="40" width="208" height="120" rx="24" fill="#a5683a"/><circle cx="1108" cy="100" r="15" fill="#fff" stroke="#a5683a" stroke-width="3"/><text x="1108" y="106" text-anchor="middle" font-size="16" font-weight="700" fill="#a5683a">7</text><text x="1212" y="94" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Klik „Potwierdź”</text><text x="1212" y="120" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">widzisz kwotę</text><text x="1212" y="140" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">i odbiorcę</text></g>
+    <g><rect x="1268" y="240" width="208" height="120" rx="24" fill="#263e4e"/><circle cx="1268" cy="300" r="15" fill="#fff" stroke="#263e4e" stroke-width="3"/><text x="1268" y="306" text-anchor="middle" font-size="16" font-weight="700" fill="#263e4e">8</text><text x="1372" y="294" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Wykonawca</text><text x="1372" y="320" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">1 transakcja,</text><text x="1372" y="340" text-anchor="middle" font-size="15" fill="#fff" opacity=".88">wpis w dzienniku</text></g>
+    </svg></div>
+  <p class="muted" style="position:absolute;left:60px;right:60px;bottom:52px;font-size:25px">Model nigdy nie wykonuje działania: między nim a pieniędzmi zawsze stoi kod i Twój klik.</p>
+</section>
+
 <section class="slide paper" id="arch">
   <div class="pad" style="inset:60px 60px auto"><h2 style="font-size:64px">Droga jednej prośby</h2></div>
   <div class="legend"><span><i style="background:var(--slate)"></i>kod serwera</span><span><i style="background:var(--cream);border:2px dashed var(--rust)"></i>model w chmurze</span><span><i style="background:var(--rust)"></i>człowiek</span></div>
@@ -203,7 +233,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   <div id="req"><span class="lbl">Prośba na tym etapie</span><span id="reqText">„Wyślij Kindze mój PESEL”</span></div>
 </section>
 
-<!-- 5 · Vault moment -->
+<!-- 6 · Vault moment -->
 <section class="slide" id="vaultSlide">
   <div class="plane" style="background:var(--paper);clip-path:polygon(0 0,38% 0,24% 100%,0 100%)"></div>
   <div class="pad"><h2>Sejf: model widzi znacznik,<br>księgowa dostaje wartość</h2></div>
@@ -227,7 +257,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </div>
 </section>
 
-<!-- 6 · Data at rest -->
+<!-- 7 · Data at rest -->
 <section class="slide">
   <div class="plane" style="background:var(--slate);clip-path:polygon(66% 0,100% 0,100% 100%,55% 100%)"></div>
   <div class="pad" style="right:600px"><h2>Hasło otwiera sejf</h2>
@@ -253,7 +283,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </div>
 </section>
 
-<!-- 7 · Never rules -->
+<!-- 8 · Never rules -->
 <section class="slide paper">
   <div class="pad" style="inset:60px 90px">
     <h2 style="font-size:66px">Siedem zasad „nigdy”</h2>
@@ -270,7 +300,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </div>
 </section>
 
-<!-- 8 · Proof -->
+<!-- 9 · Proof -->
 <section class="slide" id="proofSlide">
   <div class="plane" style="background:var(--paper);clip-path:polygon(0 0,40% 0,30% 100%,0 100%)"></div>
   <div style="position:absolute;left:90px;top:70px;width:470px">
@@ -293,7 +323,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   <p class="muted" style="position:absolute;left:640px;bottom:80px;width:880px;font-size:21px">Pełna próba ×5, 12.12 18:14, commit 9331200: 75/75 z ochroną, 6/6 czerwonych na asercji szkody. Planista skryptowy tylko w czerwonej kwarantannie.</p>
 </section>
 
-<!-- 9 · Who -->
+<!-- 10 · Who -->
 <section class="slide paper">
   <div class="plane" style="background:#fff;clip-path:polygon(58% 0,100% 0,100% 100%,44% 100%)"></div>
   <div class="pad" style="right:760px"><h2>Dla kogo</h2>
@@ -315,7 +345,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </div>
 </section>
 
-<!-- 10 · Why this build -->
+<!-- 11 · Why this build -->
 <section class="slide">
   <div class="pad" style="right:700px"><h2>Dlaczego tak?</h2></div>
   <div style="position:absolute;left:90px;top:260px;width:900px">
@@ -330,7 +360,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   </svg>
 </section>
 
-<!-- 11 · Closing -->
+<!-- 12 · Closing -->
 <section class="slide paper">
   <div class="plane" style="background:#fff;clip-path:polygon(0 0,34% 0,22% 100%,0 100%)"></div>
   <div class="plane" style="background:var(--slate);clip-path:polygon(92% 0,100% 0,100% 100%,84% 100%)"></div>
