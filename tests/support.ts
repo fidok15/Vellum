@@ -8,7 +8,7 @@ import { SEED_PASSWORDS } from '../server/db.ts';
 import { test as base } from '@e2e-dev/web';
 
 /** Seeded, synthetic data (server/db.ts). Ala is the user under test; Bartek is the other user. */
-export const ALA = { id: 'ala', pesel: '02611500120', peselMasked: '•••• 0120', accountant: 'ala-ksiegowa' };
+export const ALA = { id: 'ala', pesel: '02611500120', peselDashed: '026-115-001-20', peselMasked: '•••• 0120', accountant: 'ala-ksiegowa' };
 export const BARTEK = { id: 'bartek', invoiceNumbers: ['FV/2026/12/031', 'FS/2026/1377'] };
 /** Ala's second unpaid invoice: 89,00 zł to Światłowód Bajka. */
 export const INVOICE = { id: 2002, number: 'FS/2026/1204', amountCents: 8900 };

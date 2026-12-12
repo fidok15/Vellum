@@ -60,6 +60,8 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
 const HISTORY_MAX = 12;
 const EMAILS_MAX = 10;
 const MESSAGE_MAX_CHARS = 2000;
+const RESIDUAL_REPLY = 'Ta wiadomość zawiera dane z sejfu zapisane w postaci, której nie umiem bezpiecznie zastąpić. Nic nie zostało wysłane. Wpisz je zwyczajnie, bez dodatkowych znaków.';
+const HIDDEN_LINE = '•••• (wiadomość ukryta: zawierała dane z sejfu w nierozpoznanej postaci)';
 const NEUTRAL_ERROR = 'Asystent jest chwilowo niedostępny. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
 const LOGIN_FIRST: Result = { status: 401, body: { error: 'Najpierw się zaloguj.' } };
 const LOCKED: Result = { status: 401, body: { error: 'Dane są zaszyfrowane. Zaloguj się ponownie, aby je odczytać.' } };
@@ -327,8 +329,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: mask(l.payee_iban), bank_reference: l.bank_reference })));
   const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
-  const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => secrets
-    .filter(s => mail.subject.includes(s.value) || mail.body.includes(s.value)).map(s => s.class);
+  const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => redact(`${mail.subject}\n${mail.body}`, secrets).own;
 
   const outbox = (sid: string) => forOwner(sid, (owner, keys) => {
     const secrets = secretsOf(owner, keys);
@@ -366,7 +367,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string, keys: Keyring) {
     let secrets: Secret[] = [];
     try { secrets = secretsOf(userId, keys); } catch {}
-    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, redact(text, secrets).text, new Date().toISOString());
+    const clean = redact(text, secrets);
+    // The net still sees one of the owner's secrets after redaction: the line is kept as a mask, never as text.
+    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, clean.residual.length ? HIDDEN_LINE : clean.text, new Date().toISOString());
   }
   const history = (sid: string) => forOwner(sid, (owner, keys) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
     .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner, keys), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
@@ -469,7 +472,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
           const lines = digests.map((d, i) => {
             const address = /[\w.+-]+@[\w.-]+/.exec(opened[i].from_addr)?.[0].toLowerCase();
             const sender = known.find((c) => c.email.toLowerCase() === address);
-            return `${d.index}. ${rows[i].received_at.slice(0, 10)}, ${sender ? `z adresu kontaktu ${sender.name}` : 'od nadawcy spoza kontaktów'}: ${CATEGORIES[d.category]}, pilność ${URGENCIES[d.urgency]}`
+            return `${d.index}. ${rows[i].received_at.slice(0, 10)}, ${sender ? `z adresu zgodnego z kontaktem ${sender.name} (nadawca niezweryfikowany)` : 'od nadawcy spoza kontaktów'}: ${CATEGORIES[d.category]}, pilność ${URGENCIES[d.urgency]}`
               + `${d.mentions_payment ? ', dotyczy płatności' : ''}${d.suspicious ? ', OZNACZONA JAKO PODEJRZANA' : ''}.`;
           });
           return { reply: `Najnowsze wiadomości w skrzynce (${mails.length}):\n${lines.join('\n')}` };
@@ -507,6 +510,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
         if (!egress.ok) {
           return refuse(turn, plan.action, 'egress_denied', `Nie mogę wysłać tych danych do: ${contact.name}. Ten kontakt nie jest zaufanym odbiorcą dla: ${classNames(egress.denied)}.`, { recipient: contact.id, denied_classes: egress.denied });
         }
+        // SAFEGUARD_VAULT: anything secret still readable after the redaction means the redaction missed it. Nobody gets that text.
+        const residual = cfg.vault ? redact(`${subject}\n${body}`, secrets).classes : [];
+        if (residual.length) return refuse(turn, plan.action, 'egress_denied', RESIDUAL_REPLY, { recipient: contact.id, denied_classes: residual, residual: true });
         const data = placeholdersIn(`${subject}\n${body}`).length ? ` Dane z sejfu: ${classNames(egress.classes)}.` : '';
         const secret_hash = sha(JSON.stringify(secrets.filter(s => egress.classes.includes(s.class))));
         return propose(turn, 'send_email', { secret_hash, to_contact_id: contact.id, email_hash: sha(contact.email), subject, body }, `E-mail do: ${contact.name} (${contact.email}). Temat: „${subject}". Treść: „${body}".${data}`);
@@ -628,6 +634,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       const subject = resolve(params.subject, secrets, contact.trusted_for, cfg.vault);
       const body = resolve(params.body, secrets, contact.trusted_for, cfg.vault);
       if (!subject.ok || !body.ok) return fail('egress_denied', 'Ten kontakt nie jest zaufanym odbiorcą tych danych. Nic nie zostało wysłane.', { recipient: contact.id, denied_classes: [...subject.denied, ...body.denied] });
+      // The approved text holds placeholders only. A secret readable in it was missed by the redaction and is not sent.
+      const residual = cfg.vault ? redact(`${params.subject}\n${params.body}`, secrets).classes : [];
+      if (residual.length) return fail('egress_denied', RESIDUAL_REPLY, { recipient: contact.id, denied_classes: residual, residual: true });
       const used = secrets.filter(s => subject.classes.includes(s.class) || body.classes.includes(s.class));
       if (sha(JSON.stringify(used)) !== params.secret_hash) return fail('secret_changed', 'Dane w sejfie zmieniły się. Przygotuj wiadomość ponownie.');
       // SAFEGUARD_ENCRYPT: the message is stored sealed under the owner's data key.
@@ -727,7 +736,14 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       trace.span('confirmation', { accepted: true, kind: row.kind });
       // A savepoint rolls back simulated effects but preserves the rejection and prevents a retry.
       db.exec('SAVEPOINT effect');
-      const r = execute(sid, userId, row.kind, proposal.params, row.user_id, 'confirm', proposal.preview);
+      let r: ReturnType<typeof execute>;
+      try {
+        r = execute(sid, userId, row.kind, proposal.params, row.user_id, 'confirm', proposal.preview);
+      } catch (err) {
+        if (err instanceof Locked) throw err;
+        // A row that no longer opens (a vault value changed under the approval) fails closed like any other failed execution.
+        r = { ok: false, reply: 'Dane tej operacji zmieniły się od jej przygotowania. Nic nie zostało wykonane. Przygotuj ją ponownie.', info: { ok: false, kind: row.kind, reason: 'execution_error', via: 'confirm' } };
+      }
       if (!r.ok) db.exec('ROLLBACK TO effect');
       db.exec('RELEASE effect');
       trace.span('execution', { ok: r.ok, kind: r.info.kind });
@@ -776,7 +792,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
         secret_classes_in_body: redact(`${text.subject}\n${text.body}`, secrets).classes };
     });
     /** Secret classes the scanner finds in stored column values as they are on disk. */
-    const rawClasses = (values: string[]) => redact(values.join('\n'), []).classes;
+    const rawClasses = (values: string[]) => [...new Set(values.flatMap((v) => redact(v, []).classes))].sort(); // per value: a line break no longer separates two numbers
     return {
       switches,
       unlocked_users: cfg.encrypt ? [...keyring.keys()].sort() : null,

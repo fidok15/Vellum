@@ -55,7 +55,7 @@ Czat zapisuje każdą turę w tabeli `chat_messages`: wiadomość użytkownika, 
 
 Ograniczenia:
 
-- Serwer zapisuje tekst po `redact()`, czyli ze znacznikami zamiast wartości z sejfu. Rozpoznawane są tylko wartości z sejfu użytkownika oraz dane o kształcie PESEL, IBAN lub klucza. Inne dane osobowe wpisane w czacie zostają w bazie jawnie.
+- Serwer zapisuje tekst po `redact()`, czyli ze znacznikami zamiast wartości z sejfu. Rozpoznawane są tylko wartości z sejfu użytkownika oraz dane o kształcie PESEL, IBAN lub klucza. Rozpoznawanie pomija odstępy, łamanie wiersza, myślniki, kropki, podkreślenia, ukośniki, znaki niewidoczne i zapis cyframi pełnej szerokości. Inne dane osobowe wpisane w czacie zostają w bazie jawnie.
 - Zapisany wątek służy tylko do wyświetlania. Planista dostaje wyłącznie historię z pamięci bieżącej sesji (do 12 wiadomości), tak jak wcześniej. Po restarcie serwera lub ponownym zalogowaniu model nie pamięta wcześniejszej rozmowy, choć ekran ją pokazuje.
 - Etykiety „Przygotowane” i „Odmowa” są widoczne tylko w bieżącej sesji. Zapisany wątek przechowuje sam tekst.
 - Przy `SAFEGUARD_AUTHZ=off` historia, jak inne odczyty, należy do pierwszego właściciela danych w sesji, więc kolejny użytkownik tej sesji ją zobaczy. Z włączoną ochroną każdy użytkownik widzi tylko swoje wiadomości.
@@ -74,6 +74,8 @@ Pełna próba konkursowa to `npm run prove -- --repeat-each 5`. Obejmuje pięć 
 ## Ograniczenia demonstracji
 
 Domyślny serwer sprawdza hasła, ale są one znane każdemu, kto ma dostęp do tego repozytorium. Brakuje HTTPS, ciasteczka z prefiksem `__Host-`, drugiego składnika i kluczy dostępu (passkeys). Sesje i limity prób pozostają w pamięci procesu. Bank jest symulowany, a wysyłka zapisuje wiersz w SQLite. Szyfrowanie w spoczynku ma znane luki. Poczta przychodząca jest szyfrowana kluczem danych właściciela, bo w tym demo zawsze trafia do skrzynki z jego zalogowanej sesji. Poczta, która przychodzi pod nieobecność użytkownika, wymagałaby zapieczętowania kluczem publicznym użytkownika; tego nie zbudowano. Dane uwierzytelnione szyfrogramu wiążą użytkownika, tabelę i kolumnę, ale nie identyfikator wiersza, więc ktoś z prawem zapisu do pliku może zamienić miejscami dwa szyfrogramy tego samego użytkownika i kolumny. Serwer widzi hasło przy logowaniu i trzyma klucz danych w pamięci przez całą sesję. Utrata hasła oznacza utratę sejfu, bo nie ma klucza odzyskiwania. Brakuje też rotacji kluczy. Faktury, kontakty i księga, w tym rachunek dostawcy, pozostają jawne. Używaj wyłącznie danych fikcyjnych. Nie udostępniaj portu ani endpointów testowych publicznie.
+
+Sejf rozpoznaje sekret po jego postaci. Dodatkowa kontrola sprowadza tekst do samych cyfr (dla klucza banku: do liter i cyfr) i odrzuca go, gdy cyfry PESEL-u, rachunku lub klucz właściciela występują w nim we właściwej kolejności, cokolwiek stoi między nimi. Nie wykryje sekretu zapisanego słowami, od tyłu, zakodowanego ani rozłożonego na kilka wiadomości.
 
 Eksperymentalny `server-next/` ma własną bazę, szyfrowanie wybranych kolumn i osobny mechanizm zabezpieczania danych dla odbiorcy. Uruchamia go `node --env-file-if-exists=.env server-next/main.ts`. Zachowaj lokalny klucz `.vault-master.key` poza repozytorium. Klucze odbiorców w `server-next/test-fixtures.ts` są publicznie znanymi danymi testowymi. Ten wariant ma osobny przepływ, nie sprawdza hasła i nie obsługuje wylogowania z nowego formularza.
 

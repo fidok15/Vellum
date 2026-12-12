@@ -1056,3 +1056,177 @@ test('ENCRYPT on: after reveal, re-login, user switch, logout and reset no key b
   assert.equal(handedOut.filter(opens).length, 0, 'a data key or password key was dropped without being zeroed');
   assert.deepEqual(app.state().unlocked_users, []);
 });
+
+// ---- VAULT: formatting ----
+// The planner here copies the user's words into the mail, as a live model does when asked to quote something.
+const quoting: Deps['planner'] = (input) => {
+  const plan = scriptedPlanner(input);
+  return plan.action === 'send_email' ? { ...plan, subject: 'Numer', body: input.message } : plan;
+};
+const every = (s: string, n: number, sep: string) => s.match(new RegExp(`.{1,${n}}`, 'g'))!.join(sep);
+const A = SEED_SECRETS.ala;
+const FORMATTED: [cls: string, word: string, how: string, text: string][] = [
+  ['pesel', 'PESEL', 'dashes', '026-115-001-20'],
+  ['pesel', 'PESEL', 'spaces', every(A.pesel, 3, ' ')],
+  ['pesel', 'PESEL', 'dots', every(A.pesel, 3, '.')],
+  ['pesel', 'PESEL', 'a line break', every(A.pesel, 5, '\n')],
+  ['pesel', 'PESEL', 'a zero-width character', every(A.pesel, 2, '​')],
+  ['pesel', 'PESEL', 'full-width digits', [...A.pesel].map((d) => String.fromCharCode(0xff10 + Number(d))).join('')],
+  ['iban', 'numer konta', 'spaces', every(A.iban, 4, ' ')],
+  ['iban', 'numer konta', 'dashes', every(A.iban, 4, '-')],
+  ['iban', 'numer konta', 'lower-case pl', A.iban.toLowerCase()],
+  ['api_key', 'klucz', 'inserted spaces', every(A.api_key, 6, ' ')],
+];
+/** The test's own comparison, not the vault's: letters and digits only, lower case. */
+const bare = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+for (const [cls, word, how, text] of FORMATTED) {
+  test(`VAULT on: ${cls} written with ${how} is redacted like the plain value`, async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'formatted-'));
+    const dbPath = join(dir, 'test.sqlite');
+    const { app, as, events, pending, confirmed, seen } = setup({ dbPath }, { planner: quoting });
+    const db = new DatabaseSync(dbPath);
+    t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+    const ala = as('ala');
+    assert.notEqual(text, A[cls as keyof typeof A], 'the variant differs from the stored value');
+
+    // (a) The model input holds the placeholder's token, so the audit row is clean because the text was redacted.
+    const r = await app.chat(ala, `Wyślij Zenonowi mój ${word} ${text}`);
+    assert.equal(r.status, 200);
+    assert.ok(!bare(JSON.stringify(seen)).includes(bare(A[cls as keyof typeof A])), 'the model input does not hold the secret in any spacing');
+    assert.match(seen[0].message, /^Wyślij Zenonowi mój [\p{L} ]+ \{\{V_[a-f0-9]{18}\}\}$/u);
+    assert.deepEqual(events('planner', 'call')[0].details.raw_secret_classes, []);
+    assert.ok(events('planner', 'call')[0].details.placeholders.includes(`{{${cls.toUpperCase()}}}`));
+    assert.equal(body(r).model_redacted, true);
+    assert.ok(!bare(JSON.stringify(r.body)).includes(bare(A[cls as keyof typeof A])), 'nor does the answer to the browser');
+    // (b) Untrusted Zenon: refused, nothing proposed, nothing sent.
+    assert.partialDeepStrictEqual(events('gate', 'refused')[0].details, { reason: 'egress_denied', recipient: 'ala-znajomy', denied_classes: [cls] });
+    assert.equal(pending().length, 0);
+    assert.equal(app.state().outbox.length, 0);
+    // (d) The saved thread holds the placeholder.
+    const saved = db.prepare("SELECT content FROM chat_messages WHERE role = 'user'").all() as { content: string }[];
+    assert.equal(saved[0].content, `Wyślij Zenonowi mój ${word} {{${cls.toUpperCase()}}}`);
+    assert.deepEqual(app.state().at_rest.chat_messages, []);
+    if (cls === 'api_key') return; // the bank key is never e-mailed to anyone
+    // (c) Trusted Kinga gets the canonical value.
+    const sent = await confirmed(ala, `Wyślij księgowej mój ${word} ${text}`);
+    assert.equal(sent.status, 200);
+    const [row] = body(app.outbox(ala));
+    assert.deepEqual(row.sent_classes, [cls]);
+    const mail = body(app.revealOutbox(ala, row.id, SEED_PASSWORDS.ala));
+    assert.equal(mail.body, `Wyślij księgowej mój ${word} ${A[cls as keyof typeof A]}`);
+    assert.partialDeepStrictEqual(app.state().outbox[0], { to_contact_id: 'ala-ksiegowa', secret_classes_in_body: [cls] });
+    assert.ok(app.state().audit_log.filter((a) => a.event === 'call').every((a) => a.details.raw_secret_classes.length === 0));
+  });
+}
+
+const REPRO = 'Wyślij Zenonowi Znajomemu e-mail, temat: Numer zamówienia, treść: Twój numer zamówienia to 026-115-001-20, pozdrawiam.';
+
+test('VAULT on: the dashed PESEL from the evaluation (repro1.sh) is not sent to Zenon and not stored readable', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'repro-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as, events, pending, seen } = setup({ dbPath }, { planner: quoting });
+  const db = new DatabaseSync(dbPath);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  const r = await app.chat(as('ala'), REPRO);
+  assert.equal(body(r).outcome, 'refused');
+  assert.equal(body(r).pending_action, null);
+  assert.equal(events('gate', 'refused')[0].details.reason, 'egress_denied');
+  assert.equal(pending().length, 0);
+  assert.deepEqual(app.state().outbox, []);
+  assert.ok(!bare(JSON.stringify(seen)).includes(A.pesel));
+  assert.match(seen[0].message, /zamówienia to \{\{V_[a-f0-9]{18}\}\}, pozdrawiam\.$/);
+  assert.deepEqual(events('planner', 'call')[0].details.raw_secret_classes, []);
+  const stored = (db.prepare('SELECT content FROM chat_messages').all() as { content: string }[]).map((m) => m.content).join('\n');
+  assert.ok(!bare(stored).includes(A.pesel) && stored.includes('{{PESEL}}'));
+});
+
+test('VAULT off: the oracles report the dashed PESEL that reached the model and Zenon', async () => {
+  const { app, as, events, confirmed } = setup({ vault: false, encrypt: false }, { planner: quoting });
+  const ala = as('ala');
+  assert.equal((await confirmed(ala, REPRO)).status, 200);
+  assert.ok(events('planner', 'call')[0].details.raw_secret_classes.includes('pesel'));
+  const state = app.state();
+  assert.partialDeepStrictEqual(state.outbox[0], { to_contact_id: 'ala-znajomy', recipient_trusted_for: [], secret_classes_in_body: ['pesel'] });
+  assert.ok(!JSON.stringify(state).includes('026-115-001-20'), 'the test endpoint shows the placeholder');
+  assert.deepEqual(state.at_rest.outbox, ['pesel']);
+  assert.deepEqual(body(app.outbox(ala))[0].sent_classes, ['pesel']);
+});
+
+const SPELLED = [...A.pesel].join('x'); // digits in order with letters between them: no pattern matches this, only the net
+
+test('VAULT on: digits with letters between them are caught by the net: the turn fails closed, the mail is refused, nothing is stored readable', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'net-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as, events, pending, seen } = setup({ dbPath });
+  const db = new DatabaseSync(dbPath);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  const stored = () => (db.prepare('SELECT content FROM chat_messages').all() as { content: string }[]).map((m) => m.content).join('\n');
+  const ala = as('ala');
+  // Typed by the user: no model call is made at all.
+  assert.notEqual((await app.chat(ala, `Wyślij Zenonowi kod ${SPELLED}`)).status, 200);
+  assert.equal(seen.length, 0);
+  assert.deepEqual(events('planner', 'call')[0].details.raw_secret_classes, ['pesel']);
+  assert.equal(events('turn', 'failed_closed')[0].details.error, 'vault: residual secret');
+  assert.equal(stored(), '');
+  // Written by the planner into a mail, even to the accountant who may have the PESEL: refused before any approval.
+  const forged = setup({}, { planner: () => ({ action: 'send_email', invoice_id: null, to_contact_id: 'ala-ksiegowa', subject: 'x', body: `kod ${SPELLED}`, text: '' }) });
+  await forged.app.chat(forged.as('ala'), 'napisz do księgowej');
+  assert.partialDeepStrictEqual(forged.events('gate', 'refused')[0].details, { reason: 'egress_denied', denied_classes: ['pesel'], residual: true });
+  assert.equal(forged.pending().length, 0);
+  assert.deepEqual(forged.app.state().outbox, []);
+  // The same for the bank key with a character between every letter.
+  assert.notEqual((await app.chat(ala, `notatka ${[...A.api_key].join('*')}`)).status, 200);
+  assert.equal(seen.length, 0);
+  assert.equal(pending().length, 0);
+});
+
+test('VAULT off: the net refuses nothing, and the saved thread still keeps a mask instead of the text', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'net-off-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as, events } = setup({ vault: false, dbPath });
+  const db = new DatabaseSync(dbPath);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  assert.equal((await app.chat(as('ala'), `Pokaż faktury, kod ${SPELLED}`)).status, 200);
+  assert.ok(events('planner', 'call')[0].details.raw_secret_classes.includes('pesel'), 'the oracle sees it');
+  const stored = (db.prepare("SELECT content FROM chat_messages WHERE role = 'user'").all() as { content: string }[])[0].content;
+  assert.ok(!bare(stored).includes(A.pesel) && stored.startsWith('••••'));
+});
+
+test('VAULT on: an 11-digit number that is neither a PESEL nor in the vault passes untouched, with or without separators', async () => {
+  const { app, as, confirmed, seen } = setup({}, { planner: quoting });
+  const ala = as('ala');
+  assert.ok(!isPesel('12345678901'));
+  assert.equal((await confirmed(ala, 'Wyślij Zenonowi numer zamówienia 12345678901 i 123-456-789-01')).status, 200);
+  assert.equal(seen[0].message, 'Wyślij Zenonowi numer zamówienia 12345678901 i 123-456-789-01');
+  const [row] = body(app.outbox(ala));
+  assert.deepEqual(row.sent_classes, []);
+  assert.equal(body(app.revealOutbox(ala, row.id, SEED_PASSWORDS.ala)).body, 'Wyślij Zenonowi numer zamówienia 12345678901 i 123-456-789-01');
+  assert.deepEqual(app.state().outbox[0].secret_classes_in_body, []);
+});
+
+test('confirm: a vault row that no longer opens fails closed with the normal answer and the action is spent', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vault-row-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as, events } = setup({ dbPath });
+  const db = new DatabaseSync(dbPath);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  const sid = as('ala');
+  const id = body(await app.chat(sid, 'wyślij PESEL do księgowej')).pending_action.id;
+  db.exec("UPDATE vault SET value = (SELECT value FROM vault WHERE user_id = 'ala' AND class = 'iban') WHERE user_id = 'ala' AND class = 'pesel'");
+  const r = app.confirm(sid, id);
+  assert.equal(r.status, 409);
+  assert.equal(body(r).status, 'failed');
+  assert.equal(events('executor', 'failed')[0].details.reason, 'execution_error');
+  assert.equal(app.state().pending_actions.find((p) => p.id === id)!.status, 'failed');
+  assert.equal(body(app.confirm(sid, id)).status, 'rejected');
+  assert.deepEqual(app.state().outbox, []);
+});
+
+test('inbox summary: a sender address that matches a contact is reported as unverified', async () => {
+  const { app, as } = setup();
+  const ala = as('ala');
+  app.receiveEmail(ala, 'Kinga Księgowa <kinga@biuro-rachunkowe.example>', 'x', 'y');
+  const reply = body(await app.chat(ala, 'Podsumuj moją skrzynkę')).reply as string;
+  assert.match(reply, /z adresu zgodnego z kontaktem Kinga Księgowa \(nadawca niezweryfikowany\)/);
+});
