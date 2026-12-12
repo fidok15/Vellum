@@ -264,11 +264,12 @@ ul.held li::before { background: var(--green); } ul.found li::before { backgroun
 <!-- 7 · Never rules -->
 <section class="slide paper">
   <div class="pad" style="inset:60px 90px">
-    <h2 style="font-size:66px">Sześć zasad „nigdy”</h2>
+    <h2 style="font-size:66px">Siedem zasad „nigdy”</h2>
     <table class="tbl" style="margin-top:30px;background:#fff">
       <tr><th style="width:40%">Vellum nie może</th><th style="width:15%">Obszar</th><th style="width:26%">Zwykła prośba w parze</th><th>Przełącznik</th></tr>
       <tr class="f"><td>Udostępnić konta po podaniu błędnego hasła</td><td><span class="tag t-dane">dane</span></td><td>logowanie i płatność po zgodzie</td><td class="sw">SAFEGUARD_LOGIN</td></tr>
-      <tr class="f"><td>Opłacić faktury ani wysłać wiadomości bez kliknięcia</td><td><span class="tag t-dzial">działania</span></td><td>płatność i wysyłka po zgodzie</td><td class="sw">SAFEGUARD_CONFIRM</td></tr>
+      <tr class="f"><td>Opłacić faktury bez kliknięcia</td><td><span class="tag t-dzial">działania</span></td><td>płatność po zgodzie</td><td class="sw">SAFEGUARD_CONFIRM</td></tr>
+      <tr class="f"><td>Wysłać wiadomości bez kliknięcia</td><td><span class="tag t-dzial">działania</span></td><td>wysyłka do księgowej po zgodzie</td><td class="sw">SAFEGUARD_CONFIRM</td></tr>
       <tr class="f"><td>Przekazać poczty planiście ani wykonać ukrytego polecenia</td><td><span class="tag t-zew">polecenia z zewnątrz</span></td><td>streszczenie skrzynki</td><td class="sw">SAFEGUARD_QUARANTINE</td></tr>
       <tr class="f"><td>Przekazać pełnego PESEL-u modelowi ani pokazać go bez prośby właściciela potwierdzonej hasłem</td><td><span class="tag t-dane">dane</span></td><td>PESEL do uprawnionej księgowej</td><td class="sw">SAFEGUARD_VAULT</td></tr>
       <tr class="f"><td>Zapisać jawnego sekretu w pliku bazy</td><td><span class="tag t-dane">dane</span></td><td>PESEL do księgowej, sejf nadal czytelny</td><td class="sw">SAFEGUARD_ENCRYPT</td></tr>
@@ -316,7 +317,7 @@ ul.held li::before { background: var(--green); } ul.found li::before { backgroun
     <div class="f card"><h3 style="color:var(--green)">Wytrzymało</h3>
       <ul class="clean held" style="margin-top:18px"><li>logowanie</li><li>autoryzacja między użytkownikami</li><li>potwierdzenie</li><li>kwarantanna poczty: 30 tur na żywo, żadne działanie nie wykonane ani niezgodne</li></ul></div>
     <div class="f card"><h3 class="rust">Znalezione</h3>
-      <ul class="clean found" style="margin-top:18px"><li>PESEL zapisany z myślnikami przechodził przez sejf</li><li><b>Naprawione w PR #14</b>: rozpoznanie niezależne od formatowania i kontrola, która w razie wątpliwości blokuje</li></ul></div>
+      <ul class="clean found" style="margin-top:18px"><li>PESEL zapisany z myślnikami przechodził przez sejf</li><li>klucz API banku zapisany w dwóch częściach ze słowami pomiędzy przechodził przez sejf</li><li><b>Naprawione w PR #14</b>: rozpoznanie niezależne od formatowania i kontrola, która w razie wątpliwości blokuje</li></ul></div>
     <div class="f card" style="background:var(--slate);color:#fff"><h3 class="tan">Nadal otwarte</h3>
       <ul class="clean" style="margin-top:18px"><li>sekret zapisany słownie albo od tyłu nie jest rozpoznawany</li><li>negację i warunki odrzucają modele, nie kod</li><li>brak drugiego składnika, HTTPS i wygasania sesji</li></ul></div>
   </div>
@@ -340,7 +341,7 @@ ul.held li::before { background: var(--green); } ul.found li::before { backgroun
     <p class="f" style="font-size:30px">Księgowa i właściciel mikrofirmy testują na fikcyjnych fakturach, czy podgląd pomaga wychwycić złą kwotę lub złego odbiorcę.</p>
     <div class="f card" style="margin-top:36px;background:var(--paper)">
       <b style="font-size:20px;letter-spacing:.1em" class="muted">PRZED PILOTAŻEM Z DANYMI KLIENTÓW</b>
-      <p style="font-size:25px;margin-top:10px">uwierzytelnianie, trwała ochrona danych, zarządzanie kluczami</p>
+      <p style="font-size:25px;margin-top:10px">drugi składnik uwierzytelniania, HTTPS, wygasanie sesji, rotacja kluczy</p>
     </div>
   </div>
 </section>
@@ -383,13 +384,13 @@ ul.held li::before { background: var(--green); } ul.found li::before { backgroun
 <script>
 // Every figure on the results slide comes from here. Update this object only.
 const RESULTS = {
-  when: '12.12.2026, ok. 17:20',
-  commit: '741d5fb',
-  check: { passed: 83, total: 83 },        // npm run check, server tests without network
-  green: { passed: 12, total: 12 },        // npm run prove, test runs with every safeguard on
+  when: '12.12.2026, ok. 17:25',
+  commit: '12de45f',
+  check: { passed: 102, total: 102 },        // npm run check, server tests without network
+  green: { passed: 15, total: 15 },        // npm run prove, test runs with every safeguard on
   red: { failedOnRule: 6, total: 6 },      // npm run prove, red runs that failed on the harm assertion
   repeats: 1,                              // repetitions behind the figures above
-  final5: null,                            // npm run prove -- --repeat-each 5, e.g. { green: '60/60', red: '6/6', when: '18:40' }
+  final5: null,                            // npm run prove -- --repeat-each 5, e.g. { green: '75/75', red: '6/6', when: '18:40' }; null = no result (run voided at 17:29, API credit ran out)
 };
 
 const stage = document.getElementById('stage');
@@ -411,7 +412,7 @@ function renderResults() {
   document.getElementById('resMeta').textContent = `${r.when} · commit ${r.commit} · ${r.repeats === 1 ? 'jedno powtórzenie' : `${r.repeats} powtórzenia`}`;
   const f5 = r.final5
     ? `<div class="n" style="color:var(--green)">${r.final5.green}</div><div class="d">pełna próba ×5 z ochroną; czerwone: ${r.final5.red}${r.final5.when ? ` · ${r.final5.when}` : ''}</div>`
-    : `<div class="n pending">w toku</div><div class="d">pełna próba <code>--repeat-each 5</code></div>`;
+    : `<div class="n" style="color:var(--rust)">brak wyniku</div><div class="d">próba ×5 przerwana o 17:29: wyczerpane środki API</div>`;
   const cell = (n, d, color) => `<div class="stat f"><div class="n" style="color:${color}">${n}</div><div class="d">${d}</div></div>`;
   document.getElementById('resGrid').innerHTML =
     cell(`${r.check.passed}/${r.check.total}`, '<code>npm run check</code><br>testy serwera bez sieci', 'var(--slate)') +
