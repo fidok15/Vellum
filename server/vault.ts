@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 
 export type Secret = { class: string; label: string; value: string };
 
-const EMAILABLE = ['pesel', 'iban']; // api_key is used locally for the bank call and never leaves in an e-mail
+export const EMAILABLE = ['pesel', 'iban']; // api_key is used locally for the bank call and never leaves in an e-mail
 const PLACEHOLDER_RE = /\{\{([A-Z_]+)\}\}/g;
 // Both shapes run on the separator-free projection of the text (see project()).
 const IBAN_RE = /(pl)?(?<!\d)\d{26}(?!\d)/g;

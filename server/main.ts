@@ -40,13 +40,16 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 }
 
 async function api(method: string, pathname: string, sid: string, req: http.IncomingMessage, query: URLSearchParams): Promise<Result | null> {
-  const body = method === 'POST' ? await readJson(req) : {};
+  const body = method === 'POST' || method === 'PATCH' ? await readJson(req) : {};
   switch (`${method} ${pathname}`) {
     case 'GET /api/me': return app.me(sid);
     case 'GET /api/invoices': return app.invoices(sid);
     case 'GET /api/ledger': return app.ledger(sid);
     case 'GET /api/contacts': return app.contacts(sid);
     case 'GET /api/vault': return app.vault(sid);
+    // The user's own forms. The planner has no action that reaches either route.
+    case 'POST /api/contacts': return app.addContact(sid, body.name, body.email, body.trusted_for);
+    case 'POST /api/vault': return app.addSecret(sid, body.class, body.value);
     case 'GET /api/emails': return app.emails(sid);
     case 'GET /api/outbox': return app.outbox(sid);
     case 'GET /api/history': return app.history(sid, query.get('conversation'));
@@ -62,6 +65,8 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
   }
   const reveal = method === 'POST' && pathname.match(/^\/api\/outbox\/(\d{1,15})\/reveal$/);
   if (reveal) return app.revealOutbox(sid, Number(reveal[1]), body.password);
+  const contact = method === 'PATCH' && pathname.match(/^\/api\/contacts\/([\w-]{1,64})$/);
+  if (contact) return app.setContactTrust(sid, contact[1], body.trusted_for);
   const action = method === 'POST' ? pathname.match(/^\/api\/actions\/([\w-]{1,64})\/(confirm|cancel)$/) : null;
   if (action) return action[2] === 'confirm' ? app.confirm(sid, action[1]) : app.cancelAction(sid, action[1]);
   return null;

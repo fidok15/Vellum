@@ -18,6 +18,7 @@ const times = new Intl.DateTimeFormat('pl-PL', { timeStyle: 'short' });
 const days = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
 const vaultLabels = { pesel: 'PESEL', iban: 'numer konta', api_key: 'klucz API banku' };
 const listIds = ['emails', 'invoices', 'ledger', 'vault', 'contacts', 'outbox'];
+const emailable = ['pesel', 'iban']; // klasy, które kontakt może dostać e-mailem; klucz API banku nigdy
 const tablist = document.querySelector('.tabs');
 const tabs = Array.from(tablist.querySelectorAll('.tab'));
 
@@ -290,11 +291,41 @@ function vaultRow(x) {
   return eye(el('li', { className: 'row vault-row', dataset: { testid: 'vault-item', class: x.class } }, el('strong', { textContent: x.label }), code), [[code, x.masked, x.value]]);
 }
 
+// Formularz zakładki Sejf: po zapisie czyści pola i odświeża listę; błąd zostaje obok formularza razem z wpisanymi danymi.
+function submitForm(form, list, request, done) {
+  const status = $(`${form.id}-status`);
+  run(async (live) => {
+    try {
+      await request();
+    } catch (error) {
+      if (live()) status.textContent = error.message;
+      return;
+    }
+    if (!live()) return;
+    form.reset();
+    status.textContent = done;
+    await loadList(list, live);
+  });
+}
+
 function contactRow(x) {
-  const trusted = Array.isArray(x.trusted_for) ? x.trusted_for.map((key) => vaultLabels[key]).filter(Boolean) : [];
-  return el('li', { className: 'row split' },
+  const trusted = Array.isArray(x.trusted_for) ? x.trusted_for : [];
+  const boxes = emailable.map((key) => el('input', { type: 'checkbox', value: key, checked: trusted.includes(key), className: 'needs-idle', disabled: busy > 0 }));
+  const row = el('li', { className: 'row split', dataset: { testid: 'contact-item', contact: x.id } },
     el('div', { className: 'row-main' }, el('strong', { textContent: x.name }), el('span', { className: 'sub', textContent: x.email })),
-    el('span', { className: 'sub', textContent: trusted.length ? `Może otrzymać: ${trusted.join(', ')}` : 'Bez dostępu do sejfu' }));
+    el('div', { className: 'checks', role: 'group', ariaLabel: `Co może otrzymać z sejfu: ${x.name}` },
+      el('span', { textContent: 'Może otrzymać:' }), ...boxes.map((box) => el('label', {}, box, ` ${vaultLabels[box.value]}`))));
+  row.addEventListener('change', () => run(async (live) => {
+    try {
+      await api.setContactTrust(x.id, boxes.filter((box) => box.checked).map((box) => box.value));
+      if (live()) $('contacts-status').textContent = `Zapisano uprawnienia: ${x.name}.`;
+    } catch (error) {
+      if (!live()) return;
+      $('contacts-status').textContent = error.message;
+      await loadList('contacts', live); // pola wracają do stanu zapisanego na serwerze
+    }
+  }));
+  return row;
 }
 
 const lists = {
@@ -449,6 +480,11 @@ function clearDesk() {
   listIds.forEach((key) => $(key).replaceChildren());
   $('inbound').reset();
   $('inbound-status').textContent = '';
+  for (const id of ['vault-add', 'contact-add']) {
+    $(id).reset();
+    $(`${id}-status`).textContent = '';
+  }
+  $('contacts-status').textContent = '';
   restartCat();
   setTab('chat');
 }
@@ -653,6 +689,19 @@ $('inbound').addEventListener('submit', (event) => {
     $('inbound-status').textContent = 'Dodano do skrzynki.';
     await loadList('emails', live);
   });
+});
+
+$('vault-add').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const secret = { class: $('vault-add-class').value, value: $('vault-add-value').value };
+  submitForm(event.currentTarget, 'vault', () => api.addSecret(secret), 'Zapisano w sejfie.');
+});
+$('contact-add').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const contact = { name: $('contact-add-name').value, email: $('contact-add-email').value,
+    trusted_for: new FormData(form).getAll('trusted_for') };
+  submitForm(form, 'contacts', () => api.addContact(contact), 'Dodano kontakt.');
 });
 
 function goTo(target) {

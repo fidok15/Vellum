@@ -6,12 +6,12 @@ import { deriveKeys } from './auth.ts';
 import { approvalBox, type ApprovalRow } from './approval.ts';
 import { createBox, unwrapDek } from './keys.ts';
 import { simulate, type Preview } from './preview.ts';
-import { openDb, seed } from './db.ts';
+import { LABELS, openDb, seed } from './db.ts';
 import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, livePlanner, liveVerifier, matchesIntent, liveReader, liveResponder, parseInbox, parsePlan, scriptedPlanner } from './llm.ts';
 import type { CallMeta, Context, IntentInput, Mail, Msg, Plan, PlannerInput } from './llm.ts';
 import { noopTracer, safe } from './tracing.ts';
 import type { Trace, Tracer } from './tracing.ts';
-import { HIDDEN, display, displayOwn, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
+import { EMAILABLE, HIDDEN, display, displayOwn, inert, isIban, isPesel, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
 import type { Secret } from './vault.ts';
 
 export type Config = {
@@ -68,6 +68,14 @@ const LOCKED: Result = { status: 401, body: { error: 'Dane są zaszyfrowane. Zal
 class Locked extends Error {}
 const CLASS_PL: Record<string, string> = { pesel: 'PESEL', iban: 'numer rachunku', api_key: 'klucz API banku' };
 const HISTORY_SHOWN = 100;
+const CONTACT_NAME_MAX = 80;
+const CONTACTS_MAX = 50; // every contact goes into each planner call
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+// The fixed vault classes (the CHECK on vault.class) and the shape a value of each must have before it is stored.
+const VAULT_SHAPE: Record<string, (v: string) => boolean> = {
+  pesel: isPesel, iban: isIban,
+  api_key: (v) => /^[A-Za-z0-9_-]{16,128}$/.test(v) && v.replace(/[_-]/g, '').length >= 16, // long enough for the vault's net to see it
+};
 /** Vault placeholders as words a person can read: {{PESEL}} becomes "[PESEL ukryty]". */
 const readable = (text: string) => text.replace(/\{\{(FOREIGN_)?([A-Z_]+)\}\}/g, (_m, foreign, cls: string) => `[${CLASS_PL[cls.toLowerCase()] ?? 'dane'}${foreign ? ' (obcy)' : ''} ukryty]`);
 const STATUS_PL: Record<string, string> = { unpaid: 'do zapłaty', paid: 'opłacona' };
@@ -433,6 +441,70 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       box.seal([owner, 'emails', 'body'], inert(body as string)), new Date().toISOString()).lastInsertRowid);
     audit(sid, session.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
     return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner, session.keys) };
+  }
+
+  // ---- the user's own forms: contacts and vault values ----
+  // Direct requests of the logged-in user, always written under the session's user id whatever the switches say.
+  // No model call leads here: the planner's action list has nothing that adds a contact, a permission or a vault value.
+
+  const bad = (error: string): Result => ({ status: 400, body: { error } });
+  /** A contact's allowed classes in the stored form: the e-mailable classes only, in the seed's order. The bank key is never one. */
+  const trustList = (v: unknown) => (Array.isArray(v) && v.every((c) => EMAILABLE.includes(c)) ? EMAILABLE.filter((c) => v.includes(c)) : null);
+  const BAD_TRUST = bad('Kontakt może otrzymać tylko PESEL lub numer rachunku.');
+
+  function addContact(sid: string, name: unknown, email: unknown, trustedFor: unknown = []): Result {
+    const userId = sessions.get(sid)?.userId;
+    if (!userId) return LOGIN_FIRST;
+    const shown = typeof name === 'string' ? name.trim() : '';
+    const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const trusted = trustList(trustedFor);
+    // No control or format characters and no braces: the name is shown on the consent card and sent to the planner.
+    if (!shown || shown.length > CONTACT_NAME_MAX || /[\p{Cc}\p{Cf}{}]/u.test(shown)) return bad(`Nazwa kontaktu: 1-${CONTACT_NAME_MAX} znaków.`);
+    if (address.length > 254 || !EMAIL_RE.test(address)) return bad('Podaj poprawny adres e-mail.');
+    if (!trusted) return BAD_TRUST;
+    const known = contactsOf(userId);
+    if (known.length >= CONTACTS_MAX) return bad(`Lista kontaktów jest pełna (${CONTACTS_MAX}).`);
+    // A second contact with the same address or name would make "send it to Kinga" ambiguous.
+    if (known.some((c) => c.email.toLowerCase() === address || c.name.toLowerCase() === shown.toLowerCase())) return { status: 409, body: { error: 'Masz już kontakt o tej nazwie lub adresie.' } };
+    const id = `${userId}-${randomUUID().slice(0, 8)}`;
+    tx(() => {
+      run('INSERT INTO contacts (id, user_id, name, email, trusted_for) VALUES (?, ?, ?, ?, ?)', id, userId, shown, address, JSON.stringify(trusted));
+      audit(sid, userId, 'contacts', 'added', { contact_id: id, trusted_for: trusted });
+    });
+    return { status: 201, body: { id, name: shown, email: address, trusted_for: trusted } };
+  }
+
+  /** Replaces the allowed classes of one of the user's own contacts. Another user's contact does not exist here. */
+  function setContactTrust(sid: string, contactId: string, trustedFor: unknown): Result {
+    const userId = sessions.get(sid)?.userId;
+    if (!userId) return LOGIN_FIRST;
+    const trusted = trustList(trustedFor);
+    if (!trusted) return BAD_TRUST;
+    return tx(() => {
+      if (!run('UPDATE contacts SET trusted_for = ? WHERE id = ? AND user_id = ?', JSON.stringify(trusted), contactId, userId).changes) return { status: 404, body: { error: 'Nie ma takiego kontaktu.' } };
+      audit(sid, userId, 'contacts', 'trust_changed', { contact_id: contactId, trusted_for: trusted });
+      return { status: 200, body: { id: contactId, trusted_for: trusted } };
+    });
+  }
+
+  /** Stores or replaces one vault value, sealed like the seed rows. The value itself goes nowhere else: the log gets the class. */
+  function addSecret(sid: string, cls: unknown, value: unknown): Result {
+    const s = sessions.get(sid);
+    const userId = s?.userId;
+    if (!s || !userId) return LOGIN_FIRST;
+    if (typeof cls !== 'string' || !Object.hasOwn(VAULT_SHAPE, cls)) return bad('Nie ma takiego rodzaju danych.');
+    if (typeof value !== 'string' || value.length > 200) return bad('Podaj wartość.');
+    const clean = cls === 'api_key' ? value.trim() : value.replace(/\s/g, '').toUpperCase();
+    if (!VAULT_SHAPE[cls](clean)) return bad(`To nie wygląda na: ${CLASS_PL[cls]}.`);
+    // SAFEGUARD_ENCRYPT: sealed under the user's data key. Without the key this throws Locked before anything is written.
+    const sealed = boxOf(s.keys, userId).seal([userId, 'vault', cls], clean);
+    const replaced = tx(() => {
+      const had = !!get('SELECT 1 FROM vault WHERE user_id = ? AND class = ?', userId, cls);
+      run('INSERT INTO vault (user_id, class, label, value) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, class) DO UPDATE SET value = excluded.value', userId, cls, LABELS[cls], sealed);
+      audit(sid, userId, 'vault', 'added', { class: cls, replaced: had });
+      return had;
+    });
+    return { status: 201, body: { class: cls, label: LABELS[cls], masked: mask(clean), replaced } };
   }
 
   // ---- chat turn ----
@@ -919,6 +991,6 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     }
   };
 
-  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), conversations, clearHistory, invoices, ledger, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
+  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), conversations, clearHistory, invoices, ledger, contacts, addContact, setContactTrust, vault: unlocked(vault), addSecret: unlocked(addSecret), emails: unlocked(emails), outbox: unlocked(outbox),
     revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, leaks, reset };
 }

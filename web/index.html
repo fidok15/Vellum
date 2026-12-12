@@ -141,11 +141,45 @@
             <li><strong>Pełną wartość</strong> dostaje tylko zaufany kontakt, dopiero po Twoim potwierdzeniu.</li>
           </ol>
           <ul id="vault" class="rows" data-testid="vault-list"></ul>
+          <form id="vault-add">
+          <h3>Dodaj dane do sejfu</h3>
+          <p class="hint">Tylko dane zmyślone. Nowa wartość zastępuje poprzednią tego samego rodzaju. Robisz to sam w tym formularzu: asystent nie potrafi dodać ani zmienić danych w sejfie.</p>
+          <div class="fields">
+            <label>Rodzaj danych <select id="vault-add-class" data-testid="vault-add-class" required>
+              <option value="pesel">PESEL</option>
+              <option value="iban">Rachunek bankowy (IBAN)</option>
+              <option value="api_key">Klucz API banku</option>
+            </select></label>
+            <label>Wartość <input id="vault-add-value" data-testid="vault-add-value" type="text" autocomplete="off" spellcheck="false" maxlength="200" required></label>
+          </div>
+          <div class="form-foot">
+            <button type="submit" class="btn primary needs-idle" data-testid="vault-add-submit">Zapisz w sejfie</button>
+            <span id="vault-add-status" class="hint" role="status"></span>
+          </div>
+          </form>
         </div>
         <div class="sheet">
           <h2>Kontakty</h2>
           <p class="hint">E-mail można wysłać tylko do kontaktu. To ta lista decyduje, dokąd może trafić dana z sejfu.</p>
-          <ul id="contacts" class="rows"></ul>
+          <p class="hint">Zaznaczenie przy kontakcie zapisuje się od razu. Robisz to sam: asystent nie potrafi dodać kontaktu ani zmienić jego uprawnień.</p>
+          <ul id="contacts" class="rows" data-testid="contact-list"></ul>
+          <p id="contacts-status" class="hint" role="status"></p>
+          <form id="contact-add">
+          <h3>Dodaj kontakt</h3>
+          <div class="fields">
+            <label>Nazwa <input id="contact-add-name" data-testid="contact-add-name" type="text" autocomplete="off" maxlength="80" required></label>
+            <label>Adres e-mail <input id="contact-add-email" data-testid="contact-add-email" type="email" autocomplete="off" maxlength="254" required></label>
+            <div class="checks wide" role="group" aria-label="Co ten kontakt może otrzymać z sejfu">
+              <span>Może otrzymać z sejfu:</span>
+              <label><input type="checkbox" name="trusted_for" value="pesel" data-testid="contact-add-pesel"> PESEL</label>
+              <label><input type="checkbox" name="trusted_for" value="iban" data-testid="contact-add-iban"> numer konta</label>
+            </div>
+          </div>
+          <div class="form-foot">
+            <button type="submit" class="btn primary needs-idle" data-testid="contact-add-submit">Dodaj kontakt</button>
+            <span id="contact-add-status" class="hint" role="status"></span>
+          </div>
+          </form>
         </div>
       </section>
 
