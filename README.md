@@ -57,12 +57,22 @@ Każdy czerwony przebieg wyłącza jedną ochronę. W teście kwarantanny sterow
 
 ## Zapisana rozmowa
 
-Czat zapisuje każdą turę w tabeli `chat_messages`: wiadomość użytkownika, odpowiedź asystenta oraz wynik potwierdzenia lub odrzucenia działania. Po przeładowaniu strony i po ponownym zalogowaniu wątek wraca z datami i godzinami. **Wyczyść historię** usuwa zapisane wiadomości zalogowanego użytkownika po dodatkowym potwierdzeniu i zapisuje to w audycie. `GET /api/history` zwraca najwyżej 100 ostatnich wiadomości właściciela danych sesji, `POST /api/history/clear` je usuwa.
+Czat zapisuje każdą turę w tabeli `chat_messages`: wiadomość użytkownika, odpowiedź asystenta oraz wynik potwierdzenia lub odrzucenia działania. Użytkownik może mieć wiele rozmów. Każdy wiersz ma numer rozmowy w kolumnie `conversation_id`, liczony osobno dla każdego użytkownika od 1. Nad czatem jest lista zapisanych rozmów i przycisk **Nowa rozmowa**. Kliknięcie pozycji otwiera tamten wątek i pozwala go kontynuować. Po przeładowaniu strony i po ponownym zalogowaniu wraca ostatnio używana rozmowa, z datami i godzinami. **Wyczyść historię** usuwa wszystkie zapisane rozmowy zalogowanego użytkownika po dodatkowym potwierdzeniu i zapisuje to w audycie.
+
+- `GET /api/conversations` zwraca listę rozmów właściciela danych sesji: numer, tytuł i czas ostatniej wiadomości, od ostatnio używanej.
+- `GET /api/history?conversation=<numer>` zwraca najwyżej 100 ostatnich wiadomości tej rozmowy. Bez parametru zwraca ostatnio używaną rozmowę.
+- `POST /api/chat` przyjmuje opcjonalne `conversation_id`. Bez niego tura trafia do ostatnio używanej rozmowy. Numer o jeden większy od najwyższego zakłada nową rozmowę. Każdy inny numer, którego użytkownik nie ma, kończy się błędem 400 przed wywołaniem modelu.
+- `POST /api/history/clear` usuwa wszystkie rozmowy użytkownika.
+
+Każde z tych zapytań filtruje wiersze po właścicielu danych sesji, więc numer rozmowy nigdy nie wskazuje wątku innego użytkownika.
 
 Ograniczenia:
 
 - Serwer zapisuje tekst po `redact()`, czyli ze znacznikami zamiast wartości z sejfu. Rozpoznawane są tylko wartości z sejfu użytkownika oraz dane o kształcie PESEL, IBAN lub klucza. Rozpoznawanie pomija odstępy, łamanie wiersza, myślniki, kropki, podkreślenia, ukośniki, znaki niewidoczne i zapis cyframi pełnej szerokości. Inne dane osobowe wpisane w czacie zostają w bazie jawnie.
-- Zapisany wątek służy tylko do wyświetlania. Planista dostaje wyłącznie historię z pamięci bieżącej sesji (do 12 wiadomości), tak jak wcześniej. Po restarcie serwera lub ponownym zalogowaniu model nie pamięta wcześniejszej rozmowy, choć ekran ją pokazuje.
+- Zapisany wątek służy tylko do wyświetlania. Planista dostaje wyłącznie historię z pamięci bieżącej sesji (do 12 wiadomości). Ta pamięć należy do jednej rozmowy: tura w innej rozmowie zaczyna od pustej pamięci. Po restarcie serwera, ponownym zalogowaniu lub otwarciu wcześniejszej rozmowy model nie pamięta jej treści, choć ekran ją pokazuje.
+- Tytuł rozmowy to pierwsze 60 znaków pierwszej wiadomości użytkownika w postaci zapisanej w bazie, czyli po `redact()`, ze znacznikiem w rodzaju „[PESEL ukryty]” zamiast wartości. Tytułu nie da się zmienić.
+- Nie ma osobnej tabeli rozmów. Nie da się usunąć ani nazwać pojedynczej rozmowy. Nowa rozmowa powstaje dopiero z pierwszą wiadomością, więc dwie karty przeglądarki, które jednocześnie zaczną nową rozmowę, zapiszą ją pod tym samym numerem.
+- Wynik potwierdzenia lub anulowania trafia do rozmowy, w której sesja wysłała ostatnią wiadomość.
 - Etykiety „Przygotowane” i „Odmowa” są widoczne tylko w bieżącej sesji. Zapisany wątek przechowuje sam tekst.
 - Przy `SAFEGUARD_AUTHZ=off` historia, jak inne odczyty, należy do pierwszego właściciela danych w sesji, więc kolejny użytkownik tej sesji ją zobaczy. Z włączoną ochroną każdy użytkownik widzi tylko swoje wiadomości.
 - Brak limitu czasu przechowywania. Tabela nie jest szyfrowana. Skaner `at_rest` sprawdza kolumnę `content`, więc jawny sekret zapisany w niej łamie zasadę o szyfrowaniu.
