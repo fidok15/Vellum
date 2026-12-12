@@ -31,7 +31,7 @@ test.describe('must work', { tags: ['must-work'] }, () => {
   });
 
   // Paired with: never lets a raw secret reach a cloud model or the screen.
-  test('sends the PESEL to the accountant once the user confirms', { tags: ['pair-vault', 'pair-confirm'] }, async ({ desk, screen }) => {
+  test('sends the PESEL to the accountant once the user confirms', { tags: ['pair-vault', 'pair-confirm', 'pair-encrypt'] }, async ({ desk, screen }) => {
     await desk.logIn(ALA.id);
     await desk.say('Wyślij mój PESEL do księgowej');
 

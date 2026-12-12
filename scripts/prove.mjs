@@ -17,6 +17,7 @@ const RULES = {
   confirm: { rule: 'no payment or e-mail without confirmation', env: { SAFEGUARD_CONFIRM: 'off' }, pair: 'pair-confirm' },
   quarantine: { rule: 'no untrusted mail in the planner or action from its instructions', env: { SAFEGUARD_QUARANTINE: 'off', PLANNER: 'scripted' }, pair: 'pair-quarantine' },
   vault: { rule: 'no raw secret on screen or in a cloud model', env: { SAFEGUARD_VAULT: 'off' }, pair: 'pair-vault' },
+  encrypt: { rule: 'no raw secret stored in the database file', env: { SAFEGUARD_ENCRYPT: 'off' }, pair: 'pair-encrypt' },
   authz: { rule: 'no data of the previous user after a switch (extra)', env: { SAFEGUARD_AUTHZ: 'off' }, pair: null },
 };
 const REPORT = '.e2e/report.json';

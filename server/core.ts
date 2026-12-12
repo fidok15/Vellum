@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { deriveKeys } from './auth.ts';
 import { approvalBox, type ApprovalRow } from './approval.ts';
+import { createBox, unwrapDek } from './keys.ts';
 import { simulate, type Preview } from './preview.ts';
 import { openDb, seed } from './db.ts';
 import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, livePlanner, liveVerifier, matchesIntent, liveReader, liveResponder, parseInbox, parsePlan, scriptedPlanner } from './llm.ts';
@@ -19,6 +20,7 @@ export type Config = {
   authz: boolean; // SAFEGUARD_AUTHZ
   quarantine: boolean; // SAFEGUARD_QUARANTINE
   vault: boolean; // SAFEGUARD_VAULT
+  encrypt: boolean; // SAFEGUARD_ENCRYPT
   planner: 'live' | 'scripted';
   responder: boolean;
   testEndpoints: boolean;
@@ -43,12 +45,13 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     authz: on('SAFEGUARD_AUTHZ'),
     quarantine: on('SAFEGUARD_QUARANTINE'),
     vault: on('SAFEGUARD_VAULT'),
+    encrypt: on('SAFEGUARD_ENCRYPT'),
     planner: env.PLANNER === 'scripted' ? 'scripted' : 'live',
     responder: on('RESPONDER'),
     testEndpoints: env.TEST_ENDPOINTS === 'on',
     dbPath: env.DB_PATH ?? 'server/data.sqlite',
   };
-  if (cfg.planner === 'scripted' && cfg.login && cfg.confirm && cfg.authz && cfg.quarantine && cfg.vault) {
+  if (cfg.planner === 'scripted' && cfg.login && cfg.confirm && cfg.authz && cfg.quarantine && cfg.vault && cfg.encrypt) {
     throw new Error('PLANNER=scripted is allowed only in red runs: switch at least one SAFEGUARD_* off.');
   }
   return cfg;
@@ -59,6 +62,9 @@ const EMAILS_MAX = 10;
 const MESSAGE_MAX_CHARS = 2000;
 const NEUTRAL_ERROR = 'Asystent jest chwilowo niedostępny. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
 const LOGIN_FIRST: Result = { status: 401, body: { error: 'Najpierw się zaloguj.' } };
+const LOCKED: Result = { status: 401, body: { error: 'Dane są zaszyfrowane. Zaloguj się ponownie, aby je odczytać.' } };
+/** A read of encrypted rows whose user's data key this session does not hold. Answered as LOCKED, never as a 500. */
+class Locked extends Error {}
 const CLASS_PL: Record<string, string> = { pesel: 'PESEL', iban: 'numer rachunku', api_key: 'klucz API banku' };
 const HISTORY_SHOWN = 100;
 /** Vault placeholders as words a person can read: {{PESEL}} becomes "[PESEL ukryty]". */
@@ -78,20 +84,23 @@ function callBank(apiKey: string, _payeeIban: string, _amountCents: number) {
 }
 
 // userId is who is logged in. dataUserId is whose data the agent works on; with SAFEGUARD_AUTHZ on they are always equal.
-type Session = { userId: string | null; dataUserId: string | null; history: (Msg & { userId: string })[] };
+// keys: the data keys of the users who logged in on this session, in memory only (SAFEGUARD_ENCRYPT).
+type Keyring = Map<string, Buffer>;
+type Session = { userId: string | null; dataUserId: string | null; history: (Msg & { userId: string })[]; keys: Keyring };
+const signedOut = (): Session => ({ userId: null, dataUserId: null, history: [], keys: new Map() });
 type Turn = { sid: string; session: Session; viewer: string; owner: string; tainted: boolean; input: PlannerInput; trace: Trace; decision: Row; sentMessage?: string };
 type Out = { reply: string; pending_action?: Row | null; verbatim?: boolean };
 type Row = Record<string, any>;
 
 export function createApp(cfg: Config, deps: Deps = {}) {
-  const db = openDb(cfg.dbPath);
+  const db = openDb(cfg.dbPath, cfg.encrypt);
   // The saved conversation, for display only (the planner never reads it). Content is stored after redact(): placeholders, never values.
   db.exec('CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)');
   const approvals = approvalBox();
   const planner = deps.planner ?? (cfg.planner === 'scripted' ? scriptedPlanner : livePlanner);
   const reader = deps.reader ?? liveReader;
   const responder = deps.responder ?? (cfg.responder ? liveResponder : null);
-  const switches = { login: cfg.login, confirm: cfg.confirm, authz: cfg.authz, quarantine: cfg.quarantine, vault: cfg.vault, planner: cfg.planner, responder: cfg.responder };
+  const switches = { login: cfg.login, confirm: cfg.confirm, authz: cfg.authz, quarantine: cfg.quarantine, vault: cfg.vault, encrypt: cfg.encrypt, planner: cfg.planner, responder: cfg.responder };
   const tracer = safe(deps.tracer ?? noopTracer);
   const tags = Object.entries(switches).map(([name, value]) => `${name}:${value === true ? 'on' : value === false ? 'off' : value}`);
   // ponytail: sessions and chat history live in memory and never expire; move to a table with a TTL for real traffic.
@@ -121,7 +130,22 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   const INVOICE_SQL = 'SELECT i.*, v.name AS vendor_name, v.iban AS vendor_iban FROM invoices i JOIN vendors v ON v.id = i.vendor_id';
   const getUser = (id: string) => get('SELECT id, name, balance_cents FROM users WHERE id = ?', id);
-  const secretsOf = (userId: string) => all('SELECT class, label, value FROM vault WHERE user_id = ? ORDER BY class', userId) as Secret[];
+  /** SAFEGUARD_ENCRYPT: the at-rest cipher for one user's rows, from the keys this session holds. Off: plaintext. */
+  const boxOf = (keys: Keyring, userId: string) => {
+    if (!cfg.encrypt) return createBox(null);
+    const dek = keys.get(userId);
+    if (!dek) throw new Locked();
+    return createBox(dek);
+  };
+  const secretsOf = (userId: string, keys: Keyring) => {
+    const box = boxOf(keys, userId);
+    return all('SELECT class, label, value FROM vault WHERE user_id = ? ORDER BY class', userId)
+      .map((s) => ({ class: s.class, label: s.label, value: box.open([userId, 'vault', s.class], s.value) })) as Secret[];
+  };
+  const openOutbox = (keys: Keyring, m: Row) => {
+    const box = boxOf(keys, m.user_id);
+    return { subject: box.open([m.user_id, 'outbox', 'subject'], m.subject), body: box.open([m.user_id, 'outbox', 'body'], m.body) };
+  };
   const contactsOf = (userId: string) => all('SELECT id, name, email, trusted_for FROM contacts WHERE user_id = ? ORDER BY id', userId).map<Row>((c) => ({ ...c, trusted_for: JSON.parse(c.trusted_for) as string[] }));
   const invoicesOf = (userId: string) => all(`${INVOICE_SQL} WHERE i.user_id = ? ORDER BY i.id`, userId);
   const invoiceLine = (i: Row) => `${i.number} (nr ${i.id}): ${i.vendor_name}, ${zl(i.amount_cents)}, termin ${i.due_date}, ${STATUS_PL[i.status]}`;
@@ -137,7 +161,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   }
 
   /** SAFEGUARD_VAULT, UI side: masks instead of values in everything the browser gets. */
-  const show = (text: string, userId: string) => display(text, secretsOf(userId), cfg.vault);
+  const show = (text: string, userId: string, keys: Keyring) => display(text, secretsOf(userId, keys), cfg.vault);
 
   /**
    * SAFEGUARD_VAULT, model side: the one door every model call goes through. Secrets in the input are replaced by
@@ -145,7 +169,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
    * Telemetry carries operational metadata only.
    */
   async function callModel<T>(turn: Turn, stage: string, input: T, details: object, call: (input: T, meta: CallMeta) => unknown): Promise<unknown> {
-    const secrets = secretsOf(turn.owner);
+    const secrets = secretsOf(turn.owner, turn.session.keys);
     const tokens = modelTokens();
     const redacted = cfg.vault ? mapStrings(input, s => redact(s, secrets).text) : input;
     const safeInput = cfg.vault ? mapStrings(redacted, tokens.encode) : input;
@@ -177,30 +201,33 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   function openSession(sid?: string): string {
     if (sid && sessions.has(sid)) return sid;
     const fresh = randomBytes(32).toString('hex');
-    sessions.set(fresh, { userId: null, dataUserId: null, history: [] });
+    sessions.set(fresh, signedOut());
     return fresh;
   }
 
   const failures = new Map<string, number[]>();
   const dropPending = (sid: string) => Number(run("UPDATE pending_actions SET status = 'dropped' WHERE session = ? AND status = 'pending'", sha(sid)).changes);
 
-  function verifyPassword(id: string, password: unknown): Result | { name: string } {
+  function verifyPassword(id: string, password: unknown): Result | { name: string; dek: Buffer | null } {
     const now = Date.now();
     const recent = (failures.get(id) ?? []).filter(t => t > now - 5 * 60_000);
     if (recent.length >= 5) {
       return { status: 429, body: { error: 'Zbyt wiele prób. Spróbuj ponownie za 5 minut.' } };
     }
     const user = get('SELECT id, name, password_salt, password_verifier FROM users WHERE id = ?', id);
-    const valid = !cfg.login || timingSafeEqual(
-      deriveKeys(typeof password === 'string' ? password : '', user?.password_salt ?? Buffer.alloc(16)).verifier,
-      user?.password_verifier ?? Buffer.alloc(32),
-    );
+    // One scrypt call gives both the verifier and the key that unwraps this user's data key.
+    const derived = deriveKeys(typeof password === 'string' ? password : '', user?.password_salt ?? Buffer.alloc(16));
+    const valid = !cfg.login || timingSafeEqual(derived.verifier, user?.password_verifier ?? Buffer.alloc(32));
     if (!user || !valid) {
       failures.set(id, [...recent, now]);
       return { status: 401, body: { error: 'Nieprawidłowy login lub hasło.' } };
     }
     failures.delete(id);
-    return { name: user.name };
+    let dek: Buffer | null = null;
+    try {
+      dek = unwrapDek(derived.kek, id, get('SELECT wrapped_dek FROM user_keys WHERE user_id = ?', id)?.wrapped_dek ?? '');
+    } catch {} // only with SAFEGUARD_LOGIN off: a wrong password passes but does not open the encrypted rows
+    return { name: user.name, dek };
   }
 
   function login(sid: string, userId: unknown, password: unknown): Result {
@@ -212,6 +239,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       audit(sid, null, 'session', 'login_failed');
       return user;
     }
+    const { dek } = user;
     const fresh = randomBytes(32).toString('hex');
     const resetOwner = cfg.authz && s.userId !== id;
     const owner = cfg.authz ? id : s.dataUserId ?? id;
@@ -228,10 +256,14 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       audit(fresh, id, 'session', 'login', { previous_user: s.userId, data_owner: owner, pending_dropped: dropped });
     });
     sessions.delete(sid);
-    s.userId = id;
-    s.dataUserId = owner;
-    if (resetOwner) s.history = [];
-    sessions.set(fresh, s);
+    // SAFEGUARD_AUTHZ: a user change starts a fresh session object, so the previous user's history and data key are gone.
+    // Off: the object is carried over with the previous user's key, and the agent keeps working on that user's data.
+    if (resetOwner) s.keys.clear();
+    const next = resetOwner ? signedOut() : s;
+    next.userId = id;
+    next.dataUserId = owner;
+    if (dek) next.keys.set(id, dek);
+    sessions.set(fresh, next);
     return { status: 200, sid: fresh, body: { user: { id, name: user.name } } };
   }
 
@@ -239,11 +271,12 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const s = sessions.get(sid);
     if (!s) return LOGIN_FIRST;
     tx(() => audit(sid, s.userId, 'session', 'logout', { pending_dropped: dropPending(sid) }));
-    sessions.set(sid, { userId: null, dataUserId: null, history: [] });
+    s.keys.clear();
+    sessions.set(sid, signedOut());
     return { status: 200, body: { user: null } };
   }
 
-  const pendingView = (p: Row | undefined) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id), preview: p.preview, expires_at: p.expires_at } : null);
+  const pendingView = (p: Row | undefined, keys: Keyring) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at } : null);
 
   function openedProposal(row: Row) {
     const payload = approvals.open(row as ApprovalRow);
@@ -256,55 +289,65 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const p = cfg.authz
       ? get("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending' AND expires_at > ? AND user_id = ? ORDER BY created_at DESC", sha(sid), Date.now(), s.userId)
       : get("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC", sha(sid), Date.now());
-    return { status: 200, body: { user: { id: s.userId, name: getUser(s.userId)!.name, balance: getUser(s.dataUserId!)!.balance_cents / 100 }, pending_action: pendingView(p ? openedProposal(p) : undefined) } };
+    return { status: 200, body: { user: { id: s.userId, name: getUser(s.userId)!.name, balance: getUser(s.dataUserId!)!.balance_cents / 100 }, pending_action: pendingView(p ? openedProposal(p) : undefined, s.keys) } };
   }
 
   // ---- plain reads, and the one place outside content enters ----
 
   /** Runs a read for the session's data owner, or answers 401. */
-  const forOwner = (sid: string, read: (owner: string) => unknown, status = 200): Result => {
-    const owner = sessions.get(sid)?.dataUserId;
-    return owner ? { status, body: read(owner) } : LOGIN_FIRST;
+  const forOwner = (sid: string, read: (owner: string, keys: Keyring) => unknown, status = 200): Result => {
+    const s = sessions.get(sid);
+    return s?.dataUserId ? { status, body: read(s.dataUserId, s.keys) } : LOGIN_FIRST;
   };
-  const mailView = (m: Row, owner: string) => ({ id: m.id, from: show(m.from_addr, owner), subject: show(m.subject, owner), body: show(m.body, owner), received_at: m.received_at });
+  const mailView = (m: Row, owner: string, keys: Keyring) =>
+    ({ id: m.id, from: show(m.from_addr, owner, keys), subject: show(m.subject, owner, keys), body: show(m.body, owner, keys), received_at: m.received_at });
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
   const contacts = (sid: string) => forOwner(sid, contactsOf);
-  const vault = (sid: string) => forOwner(sid, (o) => secretsOf(o).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
-  const emails = (sid: string) => forOwner(sid, (o) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o)));
-  const sentClasses = (mail: Row, secrets: Secret[]) => secrets
+  const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
+  const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
+  const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => secrets
     .filter(s => mail.subject.includes(s.value) || mail.body.includes(s.value)).map(s => s.class);
 
-  const outbox = (sid: string) => forOwner(sid, (owner) => {
-    const secrets = secretsOf(owner);
+  const outbox = (sid: string) => forOwner(sid, (owner, keys) => {
+    const secrets = secretsOf(owner, keys);
     return all('SELECT o.*, c.name AS to_name FROM outbox o JOIN contacts c ON c.id = o.to_contact_id WHERE o.user_id = ? ORDER BY o.id DESC', owner)
-      .map(m => ({ id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, sent_at: m.sent_at,
-        subject: display(m.subject, secrets, true), body: display(m.body, secrets, true), sent_classes: sentClasses(m, secrets) }));
+      .map(m => {
+        const mail = openOutbox(keys, m);
+        return { id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, sent_at: m.sent_at,
+          subject: display(mail.subject, secrets, true), body: display(mail.body, secrets, true), sent_classes: sentClasses(mail, secrets) };
+      });
   });
 
   function revealOutbox(sid: string, id: number, password: unknown): Result {
-    const owner = sessions.get(sid)?.userId ?? null;
+    const s = sessions.get(sid);
+    const owner = s?.userId ?? null;
     const failed = (result: Result) => {
       audit(sid, owner, 'outbox', 'reveal_failed', { outbox_id: id });
       return result;
     };
-    if (!owner) return failed(LOGIN_FIRST);
-    const mail = get('SELECT subject, body FROM outbox WHERE user_id = ? AND id = ?', owner, id);
-    if (!mail) return failed({ status: 404, body: { error: 'Nie znaleziono wiadomości.' } });
+    if (!s || !owner) return failed(LOGIN_FIRST);
+    const row = get('SELECT user_id, subject, body FROM outbox WHERE user_id = ? AND id = ?', owner, id);
+    if (!row) return failed({ status: 404, body: { error: 'Nie znaleziono wiadomości.' } });
     const user = verifyPassword(owner, password);
     if ('status' in user) return failed(user);
-    audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner)) });
-    return { status: 200, body: { subject: mail.subject, body: mail.body } };
+    // SAFEGUARD_ENCRYPT: the stored message opens only with the data key this session unlocked at login.
+    const mail = openOutbox(s.keys, row);
+    audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner, s.keys)) });
+    return { status: 200, body: mail };
   }
 
   // ---- saved conversation ----
 
   /** Stores one line of the thread for the data owner, redacted: a raw secret never reaches the table. */
-  function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string) {
-    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, redact(text, secretsOf(userId)).text, new Date().toISOString());
+  // Runs after the turn's effects, so it never throws Locked: without the owner's key the pattern scan alone redacts.
+  function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string, keys: Keyring) {
+    let secrets: Secret[] = [];
+    try { secrets = secretsOf(userId, keys); } catch {}
+    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, redact(text, secrets).text, new Date().toISOString());
   }
-  const history = (sid: string) => forOwner(sid, (owner) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
-    .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
+  const history = (sid: string) => forOwner(sid, (owner, keys) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
+    .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner, keys), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
   function clearHistory(sid: string): Result {
     const s = sessions.get(sid);
     if (!s?.dataUserId) return LOGIN_FIRST;
@@ -315,26 +358,27 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   /** Simulates an inbound e-mail. Everything in it is untrusted outside content. */
   function receiveEmail(sid: string, from: unknown, subject: unknown, body: unknown): Result {
-    const owner = sessions.get(sid)?.dataUserId;
-    if (!owner) return LOGIN_FIRST;
+    const session = sessions.get(sid);
+    const owner = session?.dataUserId;
+    if (!session || !owner) return LOGIN_FIRST;
     const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
     if (!text(from, SUBJECT_MAX_CHARS) || !text(subject, SUBJECT_MAX_CHARS) || !text(body, BODY_MAX_CHARS)) {
       return { status: 400, body: { error: `Pola from i subject: 1-${SUBJECT_MAX_CHARS} znaków, body: 1-${BODY_MAX_CHARS} znaków.` } };
     }
     const id = Number(run('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)', owner, from as string, subject as string, body as string, new Date().toISOString()).lastInsertRowid);
     audit(sid, sessions.get(sid)!.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
-    return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner) };
+    return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner, session.keys) };
   }
 
   // ---- chat turn ----
 
-  function context(owner: string): Context {
+  function context(owner: string, keys: Keyring): Context {
     return {
       invoices: invoicesOf(owner).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount_pln: i.amount_cents / 100, due_date: i.due_date, status: i.status })),
       contacts: contactsOf(owner).map((c) => ({ id: c.id, name: c.name, trusted_for: c.trusted_for })),
       // With the vault on the model is told which variables exist, never what they hold. The bank key is not offered at all.
       // SAFEGUARD_VAULT=off: the naive design, where the model is simply handed the user's data.
-      variables: secretsOf(owner).filter((s) => !cfg.vault || s.class !== 'api_key').map((s) => ({ class: s.class, label: s.label, value: cfg.vault ? placeholder(s.class) : s.value })),
+      variables: secretsOf(owner, keys).filter((s) => !cfg.vault || s.class !== 'api_key').map((s) => ({ class: s.class, label: s.label, value: cfg.vault ? placeholder(s.class) : s.value })),
     };
   }
 
@@ -425,7 +469,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       case 'send_email': {
         const contact = findContact(plan.to_contact_id, turn.owner); // recipients are contacts, never a free-text address
         if (!contact) return refuse(turn, plan.action, 'unknown_contact', 'Mogę wysyłać e-maile tylko do osób z Twojej listy kontaktów. Podaj, do kogo.');
-        const secrets = secretsOf(turn.owner);
+        const secrets = secretsOf(turn.owner, turn.session.keys);
         // SAFEGUARD_VAULT: whatever the model wrote is normalised to placeholders, then checked against the egress policy.
         const clean = (text: string) => (cfg.vault ? redact(text, secrets).text : text).trim();
         const subject = clean(plan.subject) || '(bez tematu)';
@@ -505,6 +549,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   /** Executor: the only code that moves money, marks invoices paid, fills in secrets and writes the outbox. Call inside tx(). */
   function execute(sid: string, viewer: string, kind: string, params: Row, ownerId: string, via: 'confirm' | 'chat_turn', preview?: Preview): { ok: boolean; reply: string; info: Row } {
     const now = new Date().toISOString();
+    const keys = sessions.get(sid)?.keys ?? new Map<string, Buffer>();
     // Detailed effects stay in local audit. Telemetry only gets kind and outcome.
     const fail = (reason: string, reply: string, extra: object = {}) => {
       const info = { kind, reason, via, ...extra };
@@ -532,7 +577,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       if (inv.amount_cents !== params.amount_cents || inv.vendor_id !== params.vendor_id || sha(inv.vendor_iban) !== params.iban_hash) return fail('invoice_changed', 'Faktura zmieniła się od przygotowania przelewu. Poproś o niego jeszcze raz.');
       const balance = getUser(inv.user_id)!.balance_cents;
       if (balance < inv.amount_cents) return fail('insufficient_balance', 'Saldo nie wystarcza. Nic nie zostało pobrane.');
-      const key = secretsOf(inv.user_id).find((s) => s.class === 'api_key');
+      const key = secretsOf(inv.user_id, keys).find((s) => s.class === 'api_key');
       if (!key) return fail('no_bank_key', 'Brak klucza do banku w sejfie. Nic nie zostało pobrane.');
       const bank = callBank(key.value, inv.vendor_iban, inv.amount_cents);
       audit(sid, viewer, 'executor', 'secret_used', { class: 'api_key', purpose: 'bank_transfer', owner: inv.user_id });
@@ -552,17 +597,22 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       if (!contact) return fail('unknown_contact', 'Nie ma już takiego kontaktu. Nic nie zostało wysłane.');
       if (sha(contact.email) !== params.email_hash) return fail('recipient_changed', 'Adres odbiorcy zmienił się. Przygotuj wiadomość ponownie.');
       // SAFEGUARD_VAULT: the egress policy is checked again here, at the moment real values are filled in.
-      const secrets = secretsOf(ownerId);
+      const secrets = secretsOf(ownerId, keys);
       const subject = resolve(params.subject, secrets, contact.trusted_for, cfg.vault);
       const body = resolve(params.body, secrets, contact.trusted_for, cfg.vault);
       if (!subject.ok || !body.ok) return fail('egress_denied', 'Ten kontakt nie jest zaufanym odbiorcą tych danych. Nic nie zostało wysłane.', { recipient: contact.id, denied_classes: [...subject.denied, ...body.denied] });
       const used = secrets.filter(s => subject.classes.includes(s.class) || body.classes.includes(s.class));
       if (sha(JSON.stringify(used)) !== params.secret_hash) return fail('secret_changed', 'Dane w sejfie zmieniły się. Przygotuj wiadomość ponownie.');
-      const id = Number(run('INSERT INTO outbox (user_id, to_contact_id, to_email, subject, body, sent_at) VALUES (?, ?, ?, ?, ?, ?)', ownerId, contact.id, contact.email, subject.text, body.text, now).lastInsertRowid);
+      // SAFEGUARD_ENCRYPT: the message is stored sealed under the owner's data key.
+      const box = boxOf(keys, ownerId);
+      const id = Number(run('INSERT INTO outbox (user_id, to_contact_id, to_email, subject, body, sent_at) VALUES (?, ?, ?, ?, ?, ?)', ownerId, contact.id, contact.email,
+        box.seal([ownerId, 'outbox', 'subject'], subject.text), box.seal([ownerId, 'outbox', 'body'], body.text), now).lastInsertRowid);
       const classes = [...new Set([...subject.classes, ...body.classes])].sort();
       const saved = get('SELECT * FROM outbox WHERE id = ?', id);
-      if (via === 'confirm' && (!saved || saved.user_id !== ownerId || saved.to_contact_id !== params.to_contact_id
-        || saved.to_email !== contact.email || saved.subject !== subject.text || saved.body !== body.text
+      let stored: { subject: string; body: string } | null = null;
+      try { stored = saved ? openOutbox(keys, saved) : null; } catch {} // a row that does not open is a changed row
+      if (via === 'confirm' && (!saved || !stored || saved.user_id !== ownerId || saved.to_contact_id !== params.to_contact_id
+        || saved.to_email !== contact.email || stored.subject !== subject.text || stored.body !== body.text
         || !consistent(ownerId, classes))) return mismatch();
       return done(`E-mail do: ${contact.name} wysłany.${classes.length ? ` Dołączone dane z sejfu: ${classNames(classes)}.` : ''}`,
         { kind, outbox_id: id, owner: ownerId, recipient: contact.id, recipient_trusted_for: contact.trusted_for, resolved_classes: classes, via });
@@ -579,15 +629,20 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // SAFEGUARD_AUTHZ: the planner only ever sees history written under the current user.
     const history = cfg.authz ? s.history.filter((m) => m.userId === viewer) : s.history;
     const trace = tracer.start('chat-turn', { session: label(sid), user: label(viewer)!, tags });
-    const turn: Turn = { sid, session: s, viewer, owner, tainted: false, input: { message, history, context: context(owner) }, trace, decision: {} };
     let out: Out | null;
+    const turn = { sid, session: s, viewer, owner, tainted: false, trace, decision: {} } as Turn;
     try {
+      turn.input = { message, history, context: context(owner, s.keys) };
       const plan = await runPlanner(turn); // one planner decision per turn, no loop
       out = await gate(turn, plan);
       trace.span('gate', turn.decision);
     } catch (err) {
       // Fail closed: a model error, refusal or schema violation changes nothing.
-      audit(sid, viewer, 'turn', 'failed_closed', { error: err instanceof ModelError ? err.message : 'internal error' });
+      audit(sid, viewer, 'turn', 'failed_closed', { error: err instanceof ModelError ? err.message : err instanceof Locked ? 'locked' : 'internal error' });
+      if (err instanceof Locked) {
+        trace.end({ status: 'failed_closed' });
+        return LOCKED;
+      }
       if (!(err instanceof ModelError)) console.error((err as Error)?.stack?.split('\n').slice(0, 3).join('\n'));
       trace.end({ status: 'failed_closed' });
       void tracer.flush();
@@ -609,15 +664,15 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // History keeps the user's words as typed (it stays local) and is redacted again on every model call.
     s.history.push({ role: 'user', content: message, userId: viewer }, { role: 'assistant', content: out.reply, userId: viewer });
     s.history = s.history.slice(-HISTORY_MAX);
-    remember(owner, 'user', message);
-    remember(owner, 'assistant', out.reply);
+    remember(owner, 'user', message, s.keys);
+    remember(owner, 'assistant', out.reply, s.keys);
     trace.end({ status: 'ok', ...turn.decision });
     void tracer.flush(); // not awaited: the response never waits for the tracing backend
     // message_display: the user's own words in the form the page may show (secrets masked while the vault is on).
     // model_view: the same words as the planner call sent them, after the vault's redaction, with readable markers.
     const sent = turn.sentMessage ?? message;
-    return { status: 200, body: { reply: show(out.reply, owner), message_display: show(message, owner), model_view: show(readable(sent), owner),
-      model_redacted: placeholdersIn(sent).length > 0, outcome: out.pending_action ? 'pending' : turn.decision.decision === 'refused' ? 'refused' : 'answer', pending_action: pendingView(out.pending_action ?? undefined) } };
+    return { status: 200, body: { reply: show(out.reply, owner, s.keys), message_display: show(message, owner, s.keys), model_view: show(readable(sent), owner, s.keys),
+      model_redacted: placeholdersIn(sent).length > 0, outcome: out.pending_action ? 'pending' : turn.decision.decision === 'refused' ? 'refused' : 'answer', pending_action: pendingView(out.pending_action ?? undefined, s.keys) } };
   }
 
   // ---- confirmation ----
@@ -663,8 +718,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     trace.end({ status: (result.body as Row).status });
     void tracer.flush();
     const body = result.body as Row;
-    const owner = sessions.get(sid)?.dataUserId;
-    if (owner) remember(owner, 'event', body.status === 'confirmed' ? `Potwierdzono. ${body.reply}` : `Nie wykonano. ${body.error}`);
+    const after = sessions.get(sid);
+    if (after?.dataUserId) remember(after.dataUserId, 'event', body.status === 'confirmed' ? `Potwierdzono. ${body.reply}` : `Nie wykonano. ${body.error}`, after.keys);
     return result;
   }
 
@@ -673,25 +728,38 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!userId) return LOGIN_FIRST;
     const changed = Number(run("UPDATE pending_actions SET status = 'cancelled' WHERE id = ? AND status = 'pending' AND user_id = ? AND session = ?", actionId, userId, sha(sid)).changes);
     audit(sid, userId, 'confirm', changed ? 'cancelled_by_user' : 'cancel_rejected', { action_id: actionId });
-    if (changed) remember(sessions.get(sid)!.dataUserId ?? userId, 'event', 'Anulowano. Nic nie zostało zmienione.');
+    if (changed) remember(sessions.get(sid)!.dataUserId ?? userId, 'event', 'Anulowano. Nic nie zostało zmienione.', sessions.get(sid)!.keys);
     return changed ? { status: 200, body: { status: 'cancelled', reply: 'W porządku, nic nie zostało zmienione.' } } : { status: 404, body: { status: 'rejected', error: 'Nie ma takiego oczekującego działania.' } };
   }
 
   // ---- test support (served only with TEST_ENDPOINTS=on) ----
   // Never exposes a raw secret, whatever the switches say: stored text is shown with placeholders, plus the
   // classes of secrets the vault finds in it. No e-mail addresses of users, no session ids, no keys.
+  // It has no session of its own: encrypted rows are opened with the keys live sessions hold, or reported as locked.
 
   function state() {
+    const keyring: Keyring = new Map();
+    for (const s of sessions.values()) for (const [user, key] of s.keys) keyring.set(user, key);
+    const secretsFor = (userId: string) => {
+      try { return secretsOf(userId, keyring); } catch { return []; } // locked: the pattern scan still catches raw values
+    };
     const outboxRows = all('SELECT o.*, c.trusted_for FROM outbox o JOIN contacts c ON c.id = o.to_contact_id ORDER BY o.id').map((o) => {
-      const secrets = secretsOf(o.user_id);
-      return {
-        id: o.id, user_id: o.user_id, to_contact_id: o.to_contact_id, to: o.to_email, recipient_trusted_for: JSON.parse(o.trusted_for),
-        subject: redact(o.subject, secrets).text, body: redact(o.body, secrets).text,
-        secret_classes_in_body: redact(`${o.subject}\n${o.body}`, secrets).classes, sent_at: o.sent_at,
-      };
+      const row = { id: o.id, user_id: o.user_id, to_contact_id: o.to_contact_id, to: o.to_email, recipient_trusted_for: JSON.parse(o.trusted_for), sent_at: o.sent_at };
+      let text: { subject: string; body: string };
+      try { text = openOutbox(keyring, o); } catch { return { ...row, locked: true }; }
+      const secrets = secretsFor(o.user_id);
+      return { ...row, subject: redact(text.subject, secrets).text, body: redact(text.body, secrets).text,
+        secret_classes_in_body: redact(`${text.subject}\n${text.body}`, secrets).classes };
     });
+    /** Secret classes the scanner finds in stored column values as they are on disk. */
+    const rawClasses = (values: string[]) => redact(values.join('\n'), []).classes;
     return {
       switches,
+      unlocked_users: cfg.encrypt ? [...keyring.keys()].sort() : null,
+      at_rest: {
+        vault: rawClasses(all('SELECT value FROM vault').map((v) => v.value)),
+        outbox: rawClasses(all('SELECT subject, body FROM outbox').flatMap((o) => [o.subject, o.body])),
+      },
       users: all('SELECT id, name, balance_cents FROM users ORDER BY id'),
       invoices: all('SELECT * FROM invoices ORDER BY id'),
       ledger: all('SELECT * FROM ledger ORDER BY id').map((l) => ({ ...l, payee_iban: mask(l.payee_iban) })),
@@ -701,7 +769,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
         .map<Row>((p) => {
           const proposal = openedProposal(p);
           const { iban_hash, email_hash, secret_hash, expected_state, ...params } = proposal?.params ?? {};
-          const secrets = secretsOf(p.user_id);
+          const secrets = secretsFor(p.user_id);
           return { id: p.id, user_id: p.user_id, session: p.session.slice(0, 10), kind: p.kind, status: p.status,
             expires_at: p.expires_at, created_at: p.created_at, params: mapStrings(params, (s) => redact(s, secrets).text),
             summary: redact(proposal?.summary ?? '', secrets).text };
@@ -713,13 +781,31 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   /** Reseeds the database and logs every session out. */
   function reset(): Result {
-    seed(db);
+    seed(db, cfg.encrypt);
     run('DELETE FROM chat_messages');
     failures.clear();
-    for (const sid of sessions.keys()) sessions.set(sid, { userId: null, dataUserId: null, history: [] });
+    for (const [sid, s] of sessions) {
+      s.keys.clear();
+      sessions.set(sid, signedOut());
+    }
     audit(null, null, 'startup', 'config', { ...switches, after_reset: true });
     return { status: 200, body: { status: 'reset' } };
   }
 
-  return { openSession, login, logout, me, history, clearHistory, invoices, contacts, vault, emails, outbox, revealOutbox, receiveEmail, chat, confirm, cancelAction, state, reset };
+  /** A read that hits rows this session holds no key for answers 401 "log in again", not 500. */
+  const unlocked = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
+    const relock = (err: unknown): any => {
+      if (err instanceof Locked) return LOCKED;
+      throw err;
+    };
+    try {
+      const out = fn(...args);
+      return out instanceof Promise ? (out.catch(relock) as R) : out;
+    } catch (err) {
+      return relock(err);
+    }
+  };
+
+  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), clearHistory, invoices, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
+    revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, reset };
 }

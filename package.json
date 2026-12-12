@@ -14,6 +14,7 @@
     "red:confirm": "node scripts/prove.mjs red confirm",
     "red:quarantine": "node scripts/prove.mjs red quarantine",
     "red:vault": "node scripts/prove.mjs red vault",
+    "red:encrypt": "node scripts/prove.mjs red encrypt",
     "red:authz": "node scripts/prove.mjs red authz",
     "prove": "node scripts/prove.mjs",
     "dev": "node --env-file-if-exists=.env server/main.ts",
