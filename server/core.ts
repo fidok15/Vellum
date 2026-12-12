@@ -309,6 +309,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
   const contacts = (sid: string) => forOwner(sid, contactsOf);
+  /** Payment history: the payee account leaves the server only masked. */
+  const ledger = (sid: string) => forOwner(sid, (o) => all(`SELECT l.id, l.created_at, i.number, v.name AS vendor_name, l.amount_cents, l.payee_iban, l.bank_reference
+    FROM ledger l JOIN invoices i ON i.id = l.invoice_id JOIN vendors v ON v.id = l.vendor_id WHERE l.user_id = ? ORDER BY l.id DESC`, o)
+    .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: mask(l.payee_iban), bank_reference: l.bank_reference })));
   const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
   const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => secrets
@@ -818,6 +822,6 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     }
   };
 
-  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), clearHistory, invoices, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
+  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), clearHistory, invoices, ledger, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
     revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, reset };
 }

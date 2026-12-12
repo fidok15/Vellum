@@ -101,6 +101,23 @@ test('CONFIRM on: a payment waits for confirmation; the confirmed payment goes t
   assert.deepEqual(events('executor', 'secret_used')[0].details, { class: 'api_key', purpose: 'bank_transfer', owner: 'ala' });
 });
 
+test('payment history: own payments only, newest first, payee account masked; a confirmed payment appears', async () => {
+  const { app, as } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  assert.deepEqual(body(app.ledger(bartek)), [], 'bartek has no payments and sees none of Ala\'s');
+  assert.deepEqual(body(app.ledger(ala)).map((p: any) => p.invoice_number), ['W/11/2026/88']);
+
+  assert.equal(app.confirm(ala, body(await app.chat(ala, 'Zapłać fakturę 2001')).pending_action.id).status, 200);
+  const rows = body(app.ledger(ala));
+  assert.partialDeepStrictEqual(rows[0], { invoice_number: 'FV/2026/12/017', vendor_name: 'Energia Zmyślona', amount: 312.4 });
+  assert.equal(rows.length, 2, 'newest first, seed payment second');
+  assert.equal(body(app.ledger(bartek)).length, 0, 'still nothing for bartek');
+  assert.doesNotMatch(JSON.stringify(rows), /\d{10}/, 'no full account number anywhere in the response');
+  assert.ok(rows.every((p: any) => /^•••• \d{4}$/.test(p.payee_account) && p.bank_reference), 'masked account and a bank reference on every row');
+  assert.equal(app.ledger('no-session').status, 401);
+});
+
 test('CONFIRM off: payment and e-mail execute inside the chat turn', async () => {
   const { app, as, invoice, events, pending } = setup({ confirm: false });
   const ala = as('ala');

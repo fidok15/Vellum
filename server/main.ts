@@ -44,6 +44,7 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
   switch (`${method} ${pathname}`) {
     case 'GET /api/me': return app.me(sid);
     case 'GET /api/invoices': return app.invoices(sid);
+    case 'GET /api/ledger': return app.ledger(sid);
     case 'GET /api/contacts': return app.contacts(sid);
     case 'GET /api/vault': return app.vault(sid);
     case 'GET /api/emails': return app.emails(sid);
