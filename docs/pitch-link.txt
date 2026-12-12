@@ -1,0 +1,14 @@
+Vellum - prezentacja (Ho Ho Hack, 12.12.2026)
+
+Na zywo (tunel Cloudflare, dziala tylko dopoki dziala komputer zespolu):
+https://weekend-hide-egg-goat.trycloudflare.com
+
+PDF (ten sam tunel):
+https://weekend-hide-egg-goat.trycloudflare.com/pitch.pdf
+
+Trwale, w repozytorium:
+docs/pitch.html  - otworz w przegladarce, strzalki przelaczaja slajdy
+https://github.com/fidok15/Vellum/blob/main/docs/pitch.html
+
+Aplikacja demo (ten sam warunek co tunel prezentacji):
+https://the-empty-tournament-mounts.trycloudflare.com
