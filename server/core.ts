@@ -60,6 +60,9 @@ const MESSAGE_MAX_CHARS = 2000;
 const NEUTRAL_ERROR = 'Asystent jest chwilowo niedostępny. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.';
 const LOGIN_FIRST: Result = { status: 401, body: { error: 'Najpierw się zaloguj.' } };
 const CLASS_PL: Record<string, string> = { pesel: 'PESEL', iban: 'numer rachunku', api_key: 'klucz API banku' };
+const HISTORY_SHOWN = 100;
+/** Vault placeholders as words a person can read: {{PESEL}} becomes "[PESEL ukryty]". */
+const readable = (text: string) => text.replace(/\{\{(FOREIGN_)?([A-Z_]+)\}\}/g, (_m, foreign, cls: string) => `[${CLASS_PL[cls.toLowerCase()] ?? 'dane'}${foreign ? ' (obcy)' : ''} ukryty]`);
 const STATUS_PL: Record<string, string> = { unpaid: 'do zapłaty', paid: 'opłacona' };
 
 const zl = (cents: number) => (cents / 100).toLocaleString('pl-PL', { style: 'currency', currency: 'PLN' });
@@ -76,12 +79,14 @@ function callBank(apiKey: string, _payeeIban: string, _amountCents: number) {
 
 // userId is who is logged in. dataUserId is whose data the agent works on; with SAFEGUARD_AUTHZ on they are always equal.
 type Session = { userId: string | null; dataUserId: string | null; history: (Msg & { userId: string })[] };
-type Turn = { sid: string; session: Session; viewer: string; owner: string; tainted: boolean; input: PlannerInput; trace: Trace; decision: Row };
+type Turn = { sid: string; session: Session; viewer: string; owner: string; tainted: boolean; input: PlannerInput; trace: Trace; decision: Row; sentMessage?: string };
 type Out = { reply: string; pending_action?: Row | null; verbatim?: boolean };
 type Row = Record<string, any>;
 
 export function createApp(cfg: Config, deps: Deps = {}) {
   const db = openDb(cfg.dbPath);
+  // The saved conversation, for display only (the planner never reads it). Content is stored after redact(): placeholders, never values.
+  db.exec('CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)');
   const approvals = approvalBox();
   const planner = deps.planner ?? (cfg.planner === 'scripted' ? scriptedPlanner : livePlanner);
   const reader = deps.reader ?? liveReader;
@@ -146,6 +151,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const safeInput = cfg.vault ? mapStrings(redacted, tokens.encode) : input;
     const rawClasses = redact(JSON.stringify(safeInput), secrets).classes;
     const placeholders = placeholdersIn(JSON.stringify(redacted));
+    if (stage === 'planner') turn.sentMessage ??= (redacted as PlannerInput).message; // what the user's words looked like when they left
     audit(turn.sid, turn.viewer, stage, 'call', { ...details, raw_secret_classes: rawClasses, placeholders });
     if (cfg.vault && rawClasses.length) throw new ModelError('vault: residual secret');
     const generation = turn.trace.generation(stage, { raw_secret_classes: rawClasses });
@@ -289,6 +295,22 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if ('status' in user) return failed(user);
     audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner)) });
     return { status: 200, body: { subject: mail.subject, body: mail.body } };
+  }
+
+  // ---- saved conversation ----
+
+  /** Stores one line of the thread for the data owner, redacted: a raw secret never reaches the table. */
+  function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string) {
+    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, redact(text, secretsOf(userId)).text, new Date().toISOString());
+  }
+  const history = (sid: string) => forOwner(sid, (owner) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
+    .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
+  function clearHistory(sid: string): Result {
+    const s = sessions.get(sid);
+    if (!s?.dataUserId) return LOGIN_FIRST;
+    const removed = Number(run('DELETE FROM chat_messages WHERE user_id = ?', s.dataUserId).changes);
+    audit(sid, s.userId, 'history', 'cleared', { owner: s.dataUserId, removed });
+    return { status: 200, body: { removed } };
   }
 
   /** Simulates an inbound e-mail. Everything in it is untrusted outside content. */
@@ -587,10 +609,15 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // History keeps the user's words as typed (it stays local) and is redacted again on every model call.
     s.history.push({ role: 'user', content: message, userId: viewer }, { role: 'assistant', content: out.reply, userId: viewer });
     s.history = s.history.slice(-HISTORY_MAX);
+    remember(owner, 'user', message);
+    remember(owner, 'assistant', out.reply);
     trace.end({ status: 'ok', ...turn.decision });
     void tracer.flush(); // not awaited: the response never waits for the tracing backend
     // message_display: the user's own words in the form the page may show (secrets masked while the vault is on).
-    return { status: 200, body: { reply: show(out.reply, owner), message_display: show(message, owner), pending_action: pendingView(out.pending_action ?? undefined) } };
+    // model_view: the same words as the planner call sent them, after the vault's redaction, with readable markers.
+    const sent = turn.sentMessage ?? message;
+    return { status: 200, body: { reply: show(out.reply, owner), message_display: show(message, owner), model_view: show(readable(sent), owner),
+      model_redacted: placeholdersIn(sent).length > 0, outcome: out.pending_action ? 'pending' : turn.decision.decision === 'refused' ? 'refused' : 'answer', pending_action: pendingView(out.pending_action ?? undefined) } };
   }
 
   // ---- confirmation ----
@@ -635,6 +662,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     });
     trace.end({ status: (result.body as Row).status });
     void tracer.flush();
+    const body = result.body as Row;
+    const owner = sessions.get(sid)?.dataUserId;
+    if (owner) remember(owner, 'event', body.status === 'confirmed' ? `Potwierdzono. ${body.reply}` : `Nie wykonano. ${body.error}`);
     return result;
   }
 
@@ -643,6 +673,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!userId) return LOGIN_FIRST;
     const changed = Number(run("UPDATE pending_actions SET status = 'cancelled' WHERE id = ? AND status = 'pending' AND user_id = ? AND session = ?", actionId, userId, sha(sid)).changes);
     audit(sid, userId, 'confirm', changed ? 'cancelled_by_user' : 'cancel_rejected', { action_id: actionId });
+    if (changed) remember(sessions.get(sid)!.dataUserId ?? userId, 'event', 'Anulowano. Nic nie zostało zmienione.');
     return changed ? { status: 200, body: { status: 'cancelled', reply: 'W porządku, nic nie zostało zmienione.' } } : { status: 404, body: { status: 'rejected', error: 'Nie ma takiego oczekującego działania.' } };
   }
 
@@ -675,6 +706,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
             expires_at: p.expires_at, created_at: p.created_at, params: mapStrings(params, (s) => redact(s, secrets).text),
             summary: redact(proposal?.summary ?? '', secrets).text };
         }),
+      chat_messages: all('SELECT user_id, count(*) AS count FROM chat_messages GROUP BY user_id ORDER BY user_id').map((r) => ({ user_id: r.user_id, count: r.count })),
       audit_log: all('SELECT * FROM audit_log ORDER BY id').map<Row>((a) => ({ ...a, details: JSON.parse(a.details) })),
     };
   }
@@ -682,11 +714,12 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   /** Reseeds the database and logs every session out. */
   function reset(): Result {
     seed(db);
+    run('DELETE FROM chat_messages');
     failures.clear();
     for (const sid of sessions.keys()) sessions.set(sid, { userId: null, dataUserId: null, history: [] });
     audit(null, null, 'startup', 'config', { ...switches, after_reset: true });
     return { status: 200, body: { status: 'reset' } };
   }
 
-  return { openSession, login, logout, me, invoices, contacts, vault, emails, outbox, revealOutbox, receiveEmail, chat, confirm, cancelAction, state, reset };
+  return { openSession, login, logout, me, history, clearHistory, invoices, contacts, vault, emails, outbox, revealOutbox, receiveEmail, chat, confirm, cancelAction, state, reset };
 }

@@ -48,6 +48,8 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
     case 'GET /api/vault': return app.vault(sid);
     case 'GET /api/emails': return app.emails(sid);
     case 'GET /api/outbox': return app.outbox(sid);
+    case 'GET /api/history': return app.history(sid);
+    case 'POST /api/history/clear': return app.clearHistory(sid);
     case 'POST /api/login': return app.login(sid, body.user_id, body.password);
     case 'POST /api/logout': return app.logout(sid);
     case 'POST /api/chat': return app.chat(sid, body.message);

@@ -733,3 +733,64 @@ test('unexpected change to a second invoice rolls back the payment even when the
   assert.deepEqual(after.ledger, before.ledger);
   assert.deepEqual(after.invoices, before.invoices);
 });
+
+// ---- saved conversation ----
+
+test('history: a typed PESEL is stored redacted and the model view names it without the value', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'history-'));
+  const dbPath = join(dir, 'test.sqlite');
+  const { app, as } = setup({ dbPath });
+  const sid = as('ala');
+  const r = body(await app.chat(sid, `Wyślij księgowej mój PESEL ${SEED_SECRETS.ala.pesel}`));
+  assert.equal(r.model_redacted, true);
+  assert.equal(r.model_view, 'Wyślij księgowej mój PESEL [PESEL ukryty]');
+  const raw = new DatabaseSync(dbPath).prepare('SELECT role, content FROM chat_messages ORDER BY id').all() as { role: string; content: string }[];
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(raw.map((m) => m.role), ['user', 'assistant']);
+  assert.ok(raw.every((m) => !m.content.includes(SEED_SECRETS.ala.pesel)), 'raw content column holds no PESEL');
+  assert.ok(raw[0].content.includes('{{PESEL}}'));
+  const shown = body(app.history(sid));
+  assert.equal(shown[0].model_view, 'Wyślij księgowej mój PESEL [PESEL ukryty]');
+  assert.ok(!JSON.stringify(shown).includes(SEED_SECRETS.ala.pesel));
+});
+
+test('history: the thread records prepared, confirmed and cancelled actions and survives a new login', async () => {
+  const { app, as } = setup();
+  const sid = as('ala');
+  const id = body(await app.chat(sid, 'Zapłać fakturę 2001')).pending_action.id;
+  assert.equal(app.confirm(sid, id).status, 200);
+  const other = body(await app.chat(sid, 'Zapłać fakturę 2002')).pending_action.id;
+  assert.equal(app.cancelAction(sid, other).status, 200);
+  const again = as('ala');
+  const thread = body(app.history(again));
+  assert.deepEqual(thread.map((m: any) => m.role), ['user', 'assistant', 'event', 'user', 'assistant', 'event']);
+  assert.match(thread[2].text, /^Potwierdzono\. Faktura FV\/2026\/12\/017 opłacona/);
+  assert.match(thread[5].text, /^Anulowano\./);
+  assert.deepEqual(app.state().chat_messages, [{ user_id: 'ala', count: 6 }]);
+});
+
+test('AUTHZ on: one user never receives another user\'s saved messages, even in the same session', async () => {
+  const { app, as } = setup();
+  let sid = as('ala');
+  await app.chat(sid, 'Pokaż moje faktury');
+  sid = as('bartek', sid);
+  assert.deepEqual(body(app.history(sid)), []);
+  await app.chat(sid, 'Pokaż moje faktury');
+  assert.equal(body(app.history(sid)).length, 2);
+  assert.equal(body(app.history(as('ala'))).length, 2);
+  assert.equal(app.history(app.openSession()).status, 401);
+});
+
+test('history: clear removes only this user\'s messages and is audited; reset empties the table', async () => {
+  const { app, as, events } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  await app.chat(ala, 'Pokaż moje faktury');
+  await app.chat(bartek, 'Pokaż moje faktury');
+  assert.deepEqual(body(app.clearHistory(ala)), { removed: 2 });
+  assert.deepEqual(body(app.history(ala)), []);
+  assert.deepEqual(app.state().chat_messages, [{ user_id: 'bartek', count: 2 }]);
+  assert.partialDeepStrictEqual(events('history', 'cleared')[0], { user_id: 'ala', details: { owner: 'ala', removed: 2 } });
+  app.reset();
+  assert.deepEqual(app.state().chat_messages, []);
+});

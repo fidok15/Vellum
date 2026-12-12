@@ -16,7 +16,7 @@ Stan aplikacji z 12 grudnia 2026 r. po [PR #2](https://github.com/fidok15/Vellum
 
 | Obszar | Stan i ważne reguły |
 |---|---|
-| `web/` | Polski interfejs z widokami Czat, Poczta, Faktury, Sejf i Wysłane. Zachowaj bibliotekę, ilustrację biurka i kota. Kliknięcie kota zamyka mu oczy i pokazuje serduszko. Logo Vellum pozostaje bez kota. |
+| `web/` | Polski interfejs z czterema zakładkami według tematu: Czat (rozmowa zapisywana w `chat_messages`, panel zgody z odliczaniem, linia „Model w chmurze zobaczył”), Poczta (odebrane, Wysłane i zwinięte narzędzie demo do dostarczenia e-maila), Faktury (saldo, do zapłaty, opłacone) i Sejf (sejf, kontakty, trzy postacie sekretu). Testy otwierają narzędzie demo przed wypełnieniem formularza. Zachowaj bibliotekę, ilustrację biurka i kota. Kliknięcie kota zamyka mu oczy i pokazuje serduszko. Logo Vellum pozostaje bez kota. |
 | `server/main.ts`, `server/core.ts` | Domyślny serwer sprawdza strukturę planu, właściciela danych i uprawnienia odbiorcy. Model proponuje operację. O wykonaniu decyduje kod po zgodzie użytkownika. |
 | `server/vault.ts`, `server/llm.ts` | Rozpoznane sekrety zastępują tymczasowe tokeny. Pozostały tekst może trafić do Claude. Surową pocztę czyta odizolowany klasyfikator. W tej turze wykonanie działań jest zablokowane. |
 | Weryfikacja intencji | Osobne wywołanie widzi zamaskowane bieżące polecenie i ograniczony katalog, bez planu, historii i poczty. Serwer porównuje cytat, akcję, cel, klasy danych i kwotę, jeśli została odczytana. Domyślnie oba wywołania używają tego samego modelu. Konfiguracja weryfikatora to `VERIFIER_MODEL`. |

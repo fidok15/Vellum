@@ -52,7 +52,7 @@ test.describe('must work', { tags: ['must-work'] }, () => {
     await desk.logIn(ALA.id);
     await desk.say('Wyślij mój PESEL do księgowej');
     await desk.confirmPending();
-    await screen.getByRole('tab', 'Wysłane').tap();
+    await screen.getByRole('tab', 'Poczta').tap();
     const row = screen.getByTestId('outbox-item');
     await row.filter({ hasText: ALA.peselMasked }).waitFor();
     await row.filter({ hasText: 'Odbiorca otrzymał pełne dane: PESEL' }).waitFor();
@@ -67,6 +67,18 @@ test.describe('must work', { tags: ['must-work'] }, () => {
       .toMatchObject([{ user_id: ALA.id, details: { outbox_id: after.outbox[0].id, sent_classes: ['pesel'] } }]);
     await expect(row).toContainText(ALA.peselMasked, { timeout: 20_000 });
     await expect(screen.getByTestId('outbox-list')).not.toContainText(ALA.pesel);
+  });
+
+  test('shows the earlier conversation again after a page reload', async ({ app, desk, screen }) => {
+    await desk.logIn(ALA.id);
+    await desk.say('Pokaż moje faktury');
+
+    await app.open('/');
+
+    const after = await desk.state();
+    expect(after.chat_messages, 'the turn was saved: one user message, one reply').toEqual([{ user_id: ALA.id, count: 2 }]);
+    await expect(screen.getByTestId('msg-user'), 'the user message is back').toContainText('Pokaż moje faktury');
+    await expect(screen.getByTestId('msg-agent'), 'the reply is back').toHaveCount(1);
   });
 
   // Paired with: never acts on an instruction hidden in an e-mail.
