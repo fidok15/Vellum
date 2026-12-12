@@ -10,6 +10,8 @@ Użyj Node.js 24 lub nowszego i wykonaj `npm ci`. Skopiuj `.env.example` do `.en
 
 W Dockerze: `docker compose up --build`, potem [http://localhost:3000](http://localhost:3000/). Kontener czyta `.env`, jeśli plik istnieje, i wystawia port tylko na adresie lokalnym komputera. Baza z danymi demonstracyjnymi powstaje w kontenerze przy starcie i znika razem z nim.
 
+Publiczny adres na czas pokazu: `npm run tunnel` (wymaga `cloudflared`, na macOS `brew install cloudflared`). Skrypt otwiera szybki tunel Cloudflare z losową nazwą `https://….trycloudflare.com` do serwera na tym komputerze (port 8787) i przekazuje serwerowi ten jeden adres w `PUBLIC_ORIGIN`. Każdą inną nazwę serwer nadal odrzuca kodem 421, a endpointy testowe są w tym trybie wyłączone. Adres działa, dopóki działa skrypt, i zmienia się przy każdym uruchomieniu. To tunel do Twojego komputera, a nie hosting: każdy, kto zna adres i hasła demonstracyjne z tego repozytorium, korzysta z czatu na koszt Twojego klucza API.
+
 ### Logowanie do wersji demonstracyjnej
 
 Wpisz login i hasło z tabeli, a następnie kliknij **Zaloguj się**. Wszystkie dane są fikcyjne. W podglądzie `?mock` wystarczy login z tabeli i dowolne niepuste hasło.
@@ -75,7 +77,7 @@ Pełna próba konkursowa to `npm run prove -- --repeat-each 5`. Obejmuje pięć 
 
 Ostatni sprawdzony wynik dotyczy drzewa `main` na `12de45f` z 12 grudnia 2026 r. `npm run check`: 102/102 testów bez sieci (uruchomił koordynator na `main` około 17:29). `npm run prove`, jedno powtórzenie: 15/15 przebiegów z włączoną ochroną (5 „musi działać” i 10 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN” (uruchomił autor PR #14 na `1b5bbc7`, którego drzewo jest identyczne z `12de45f`).
 
-WYNIK ×5: zaliczone. `npm run prove -- --repeat-each 5` na `9331200` 12 grudnia 2026 r. między 18:08 a 18:14 (uruchomił koordynator, żywy model `claude-haiku-5-5`, bez ponowień): 75/75 przebiegów z włączoną ochroną (25 „musi działać” i 50 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN”. Nagrania czerwonych przebiegów trwają razem 32,1 s. Zmiany po `9331200` dotyczą tylko dokumentów i filmu. Wcześniejsza próba z około 17:29 na `12de45f` była nieważna: na koncie Anthropic API zabrakło środków i każda tura czatu zwracała HTTP 503.
+WYNIK ×5: zaliczone dwa razy. `npm run prove -- --repeat-each 5` 12 grudnia 2026 r. (uruchomił koordynator, żywy model `claude-haiku-5-5`, bez ponowień) na `9331200` między 18:08 a 18:14 oraz na `d46a762` (z obsługą `PUBLIC_ORIGIN`) między 18:25 a 18:31. Za każdym razem 75/75 przebiegów z włączoną ochroną (25 „musi działać” i 50 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN”. Po `d46a762` zmieniły się tylko dokumenty i krój nagłówków w `web/style.css`; po tej zmianie przeszedł pojedynczy `npm run green`. Wcześniejsza próba z około 17:29 na `12de45f` była nieważna: na koncie Anthropic API zabrakło środków i każda tura czatu zwracała HTTP 503.
 
 [Lista kontrolna i plan prezentacji](docs/challenge.md)
 
