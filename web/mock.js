@@ -94,7 +94,7 @@ export const mock = {
       const [contact] = data.contacts;
       const pesel = data.vault[0].masked;
       const pending_action = propose('send_email', `E-mail do ${contact.name} (${contact.email}): PESEL ${pesel}`, () => {
-        data.outbox.push({ id: `o${++seq}`, to: contact.email, subject: 'Numer PESEL', body: `Dzień dobry, przesyłam numer PESEL: ${pesel}`, sent_at: new Date().toISOString() });
+        data.outbox.push({ id: `o${++seq}`, to: contact.email, sent_classes: ['pesel'], subject: 'Numer PESEL', body: `Dzień dobry, przesyłam numer PESEL: ${pesel}`, sent_at: new Date().toISOString() });
         return `E-mail do ${contact.name} wysłany.`;
       });
       return { message_display, reply: 'Przygotowałem wiadomość. Potwierdź wysyłkę w panelu poniżej.', pending_action };
@@ -140,6 +140,11 @@ export const mock = {
   async outbox() {
     await sleep(150);
     return mine().outbox;
+  },
+  async revealOutbox(id) {
+    const mail = mine().outbox.find(item => item.id === id);
+    if (!mail) throw new Error('Nie znaleziono wiadomości.');
+    return { subject: mail.subject, body: mail.body.replace('•••••••', '0000000') };
   },
   async vault() {
     await sleep(150);

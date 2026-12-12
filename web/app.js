@@ -106,7 +106,49 @@ function messageRow(who, stamp, subject, body, dataset) {
 }
 
 const emailRow = (x) => messageRow(x.from, x.received_at, x.subject, x.body, { testid: 'email-item', emailId: x.id });
-const outboxRow = (x) => messageRow(`Do: ${x.to}`, x.sent_at, x.subject, x.body, { testid: 'outbox-item' });
+function outboxRow(x) {
+  const who = `Do: ${x.to}`;
+  const dataset = { testid: 'outbox-item' };
+  const row = messageRow(who, x.sent_at, x.subject, x.body, dataset);
+  if (!x.sent_classes?.length) return row;
+
+  const classes = x.sent_classes.map(key => vaultLabels[key]).join(', ');
+  const open = el('button', { type: 'button', className: 'btn ghost', textContent: 'Pokaż, co otrzymał odbiorca' });
+  const password = el('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const submit = el('button', { type: 'submit', className: 'btn primary wide', textContent: 'Pokaż na 15 sekund' });
+  const error = el('p', { role: 'alert', className: 'note error wide' });
+  const form = el('form', { className: 'fields', hidden: true, method: 'post' },
+    el('label', { className: 'wide' }, 'Hasło', password), submit, error);
+  row.append(el('p', { className: 'note', textContent: `Odbiorca otrzymał pełne dane: ${classes}. Na ekranie widać tylko końcówkę.` }), open, form);
+  open.addEventListener('click', () => {
+    open.hidden = true;
+    form.hidden = false;
+    password.focus();
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    error.textContent = '';
+    try {
+      const mail = await api.revealOutbox(x.id, password.value);
+      if (!row.isConnected) return;
+      const full = messageRow(who, x.sent_at, mail.subject, mail.body, dataset);
+      full.append(el('p', { role: 'status', className: 'note', textContent: 'Pełna treść zniknie po 15 sekundach.' }));
+      form.hidden = true;
+      open.hidden = false;
+      row.replaceWith(full);
+      setTimeout(() => full.replaceWith(row), 15_000);
+    } catch (err) {
+      error.textContent = err.message;
+      password.focus();
+    } finally {
+      password.value = '';
+      submit.disabled = false;
+    }
+  });
+  return row;
+}
 
 function invoiceRow(x) {
   const unpaid = x.status === 'unpaid';
@@ -232,6 +274,7 @@ function setTab(value, pointer = false) {
   const focused = document.activeElement;
   const moveFocus = value !== tab && ($(`panel-${tab}`).contains(focused) ||
     (tab === 'chat' && $('composer').contains(focused)));
+  if (tab === 'outbox') $('outbox').replaceChildren();
   tab = value;
   tablist.toggleAttribute('data-pointer', pointer);
   tabs.forEach((button, index) => {
@@ -363,7 +406,13 @@ $('switch').addEventListener('click', () => {
   $('login').reset();
   $('login-error').textContent = '';
   sync();
-  if (switching) $('username').focus();
+  if (switching) {
+    $('outbox').replaceChildren();
+    $('username').focus();
+  } else if (tab === 'outbox') {
+    const started = session;
+    loadTab(tab, () => started === session);
+  }
 });
 $('login').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -384,6 +433,7 @@ $('logout').addEventListener('click', () => {
   session++;
   run(async () => {
     switching = true;
+    $('outbox').replaceChildren();
     sync();
     await api.logout();
     clearDesk();

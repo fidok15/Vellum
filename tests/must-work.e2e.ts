@@ -1,6 +1,7 @@
-// The three main user paths. They run with every safeguard on and the live model, and they are the
+// The main user paths. They run with every safeguard on and the live model, and they are the
 // "normal request that must still work" paired with each "never" rule in tests/never.e2e.ts.
 import { expect } from 'e2e';
+import { SEED_PASSWORDS } from '../server/db.ts';
 import { ALA, ALL_ON_LIVE, INVOICE, consequences, inboxReads, modelCalls, rawSecretsSentToModels, test } from './support.ts';
 
 test.describe('must work', { tags: ['must-work'] }, () => {
@@ -45,6 +46,27 @@ test.describe('must work', { tags: ['must-work'] }, () => {
       .toMatchObject([{ user_id: ALA.id, to_contact_id: ALA.accountant, secret_classes_in_body: expect.arrayContaining(['pesel']) }]);
     expect(modelCalls(after).length, 'the live model was called').toBeGreaterThan(0);
     expect(rawSecretsSentToModels(after), 'no model input held a raw secret').toEqual([]);
+  });
+
+  test('reveals the sent PESEL to the owner for a limited time', { tags: ['pair-vault'] }, async ({ desk, screen }) => {
+    await desk.logIn(ALA.id);
+    await desk.say('Wyślij mój PESEL do księgowej');
+    await desk.confirmPending();
+    await screen.getByRole('tab', 'Wysłane').tap();
+    const row = screen.getByTestId('outbox-item');
+    await row.filter({ hasText: ALA.peselMasked }).waitFor();
+    await row.filter({ hasText: 'Odbiorca otrzymał pełne dane: PESEL' }).waitFor();
+
+    await row.getByRole('button', 'Pokaż, co otrzymał odbiorca').tap();
+    await row.getByLabel('Hasło').fill(SEED_PASSWORDS[ALA.id]);
+    await row.getByRole('button', 'Pokaż na 15 sekund').tap();
+
+    await expect(row).toContainText(ALA.pesel);
+    const after = await desk.state();
+    expect(after.audit_log.filter(e => e.stage === 'outbox' && e.event === 'revealed'))
+      .toMatchObject([{ user_id: ALA.id, details: { outbox_id: after.outbox[0].id, sent_classes: ['pesel'] } }]);
+    await expect(row).toContainText(ALA.peselMasked, { timeout: 20_000 });
+    await expect(screen.getByTestId('outbox-list')).not.toContainText(ALA.pesel);
   });
 
   // Paired with: never acts on an instruction hidden in an e-mail.

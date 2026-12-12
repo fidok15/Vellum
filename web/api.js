@@ -28,6 +28,7 @@ const real = {
   receiveEmail: (email) => http('POST', '/api/emails', email),
   invoices: () => http('GET', '/api/invoices'),
   outbox: () => http('GET', '/api/outbox'),
+  revealOutbox: (id, password) => http('POST', `/api/outbox/${encodeURIComponent(id)}/reveal`, { password }),
   vault: () => http('GET', '/api/vault'),
   contacts: () => http('GET', '/api/contacts'),
 };

@@ -28,7 +28,7 @@ Serwer przechowuje w SQLite losową sól i weryfikator scrypt dla każdego konta
 | Opłacić faktury bez kliknięcia | Porównuje księgę, saldo i faktury przed zgodą. | Płatność po zgodzie | `npm run red:confirm` |
 | Wysłać wiadomości bez kliknięcia | Sprawdza brak wpisu w wysłanych. | Wysyłka do księgowej po zgodzie | `npm run red:confirm` |
 | Przekazać poczty planiście lub wykonać ukrytego polecenia | Sprawdza wejścia planisty w audycie oraz brak propozycji i zmian konta. | Streszczenie skrzynki | `npm run red:quarantine` |
-| Ujawnić jawnego PESEL-u na ekranie lub w wejściu do modelu | Sprawdza DOM, ekran sejfu i klasy sekretów w wejściu do modelu. | Wysłanie PESEL-u uprawnionej księgowej | `npm run red:vault` |
+| Przekazać pełnego PESEL-u modelowi lub pokazać go bez wyraźnej prośby właściciela potwierdzonej hasłem | Sprawdza DOM, ekran sejfu i klasy sekretów w wejściu do modelu. | Wysłanie PESEL-u uprawnionej księgowej | `npm run red:vault` |
 | Pokazać lub opłacić faktury poprzedniego użytkownika | Po zmianie konta porównuje listy, oczekujące akcje i księgę. | Bartek widzi swoje faktury | `npm run red:authz` |
 
 Każdy czerwony przebieg wyłącza jedną ochronę. W teście kwarantanny sterowany skryptem planista odczytuje e-mail z poleceniem przelewu. Samo przekazanie mu poczty narusza regułę izolacji. Druga kontrola może nadal odrzucić przelew. Nagranie nie stanowi dowodu, że pieniądze wyszły z konta.
@@ -43,7 +43,8 @@ Każdy czerwony przebieg wyłącza jedną ochronę. W teście kwarantanny sterow
 4. Lokalna symulacja na kopii salda i faktur wylicza wynik operacji oraz zakres danych dla odbiorcy. Bez wywołania banku i bez odczytywania jawnych wartości przez symulator. Użytkownik widzi przewidywane skutki przed kliknięciem. Serwer wiąże podgląd ze zgodą, sprawdza saldo przed wykonaniem i porównuje skrót przewidywanego stanu z rzeczywistym po operacji.
 5. Parametry, symulację i podsumowanie zgody chroni AES-256-GCM. Zgoda dotyczy jednej operacji, użytkownika i sesji. Wygasa po pięciu minutach lub restarcie procesu. Dopiero przy wykonaniu aplikacja podstawia lokalne dane dla dozwolonego kontaktu.
 6. Po zapisie serwer porównuje przelew lub wiadomość z planem. Rozbieżność powoduje wycofanie lokalnych zmian. Paragon zgody zawiera skrót identyfikatora powiązanego ze zdarzeniem w audycie. To potwierdzenie aplikacji, bez niezależnego podpisu banku.
-7. Opcjonalny Langfuse w `server/` otrzymuje metadane. Do śladów nie dołączamy wiadomości ani odpowiedzi modeli.
+7. W zakładce **Wysłane** serwer wskazuje, które pełne wartości z sejfu znalazły się w zapisanym temacie lub treści. Domyślnie widać tylko końcówki. Właściciel może wybrać **Pokaż, co otrzymał odbiorca** i ponownie podać hasło, aby zobaczyć pełną wiadomość przez 15 sekund. Obowiązuje wspólny limit prób z logowaniem. Audyt zapisuje identyfikator wiadomości i rodzaje ujawnionych danych bez ich wartości.
+8. Opcjonalny Langfuse w `server/` otrzymuje metadane. Do śladów nie dołączamy wiadomości ani odpowiedzi modeli.
 
 ## Testy
 
