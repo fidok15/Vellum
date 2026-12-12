@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vellum · Architektura asystenta</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .frame { max-width: 1120px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1040px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    h1 {font-size:clamp(30px,4vw,48px);margin-bottom:12px}
+    .notes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:24px;margin-top:20px}
+    .notes p,footer {font-size:14px;line-height:1.55;color:var(--color-muted)}
+    strong {display:block;color:var(--color-ink);margin-bottom:4px}
+    footer {margin-top:20px;border-top:1px solid #ccc;padding-top:12px;font-size:12px}
+    @media print {body{padding:0} @page{size:A4 landscape;margin:8mm} .notes p{font-size:12px} h1{font-size:28px}}
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Vellum · Architektura aplikacji / 01</p>
+    <h1>Claude proponuje działanie. Użytkownik je zatwierdza.</h1>
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Schemat architektury Vellum">
+    <svg viewBox="0 0 1040 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+      <title id="architecture-title">Vellum — od rozmowy do zatwierdzonej operacji</title>
+      <desc id="architecture-desc">Serwer maskuje sekrety przed wywołaniem Claude, sprawdza plan i izoluje odczyt poczty, a płatność lub wysyłkę wykonuje w SQLite dopiero po osobnym potwierdzeniu użytkownika.</desc>
+      <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+      <rect width="100%" height="100%" fill="#f5f5f5"/>
+      <rect x="4" y="32" width="264" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
+      <text x="20" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">PRZEGLĄDARKA</text>
+      <rect x="344" y="32" width="352" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
+      <text x="360" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">SERWER  /  NODE.JS + TYPESCRIPT</text>
+      <rect x="772" y="32" width="264" height="580" rx="6" fill="#efeff1" stroke="#bfc4ce" stroke-dasharray="4,4"/>
+      <text x="788" y="20" text-anchor="start" font-family="'Geist Mono',monospace" font-size="12" fill="#4f5d75" font-weight="400">CHMURA  /  CLAUDE API</text>
+      <path d="M 248,96 H 368" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
+      <rect x="255.4" y="72" width="105.2" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="308" y="84" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">WIADOMOŚĆ</text>
+      <path d="M 672,96 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
+      <rect x="682.8" y="72" width="98.39999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="84" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">PO MASKOWANIU</text>
+      <path d="M 840,152 V 168 Q 840,176 832,176 H 616 Q 608,176 608,184 V 208" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
+      <rect x="696.4" y="152" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="164" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">PLAN JSON</text>
+      <path d="M 672,244 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" />
+      <rect x="706.6" y="220" width="50.8" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="232" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">POCZTA</text>
+      <path d="M 792,284 H 672" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
+      <rect x="710.0" y="260" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="272" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">KLASY</text>
+      <path d="M 672,356 H 792" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
+      <rect x="710.0" y="332" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="344" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">SZKIC</text>
+      <path d="M 792,396 H 672" fill="none" stroke="#2e5aa8" stroke-width="1.5" marker-end="url(#arrow-link)" stroke-dasharray="5,4"/>
+      <rect x="710.0" y="372" width="44.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="732" y="384" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#2e5aa8" font-weight="400">TEKST</text>
+      <path d="M 368,236 H 144 Q 136,236 136,228 V 152" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)" stroke-dasharray="5,4"/>
+      <rect x="272.4" y="212" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="308" y="224" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#4f5d75" font-weight="400">ODPOWIEDŹ</text>
+      <path d="M 368,368 H 248" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)" />
+      <rect x="269.0" y="344" width="78.0" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="308" y="356" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#bf4520" font-weight="400">PROPOZYCJA</text>
+      <path d="M 248,480 H 368" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)" />
+      <rect x="272.4" y="456" width="71.19999999999999" height="16" rx="6" fill="#f5f5f5" stroke="none" />
+      <text x="308" y="468" text-anchor="middle" font-family="'Geist Mono',monospace" font-size="11" fill="#bf4520" font-weight="400">POTWIERDŹ</text>
+      <path d="M 520,520 V 548" fill="none" stroke="#4f5d75" stroke-width="1.5" marker-end="url(#arrow)" />
+      <path d="M 136,508 V 544" stroke="#2d3142" stroke-width="1.5" stroke-dasharray="2,3"/>
+      <path d="M 124,544 H 148" stroke="#2d3142" stroke-width="3"/>
+      <rect x="24" y="56" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="40" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Czat Vellum</text>
+      <text x="40" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Wybór użytkownika</text>
+      <text x="40" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">i wiadomość w web/app.js</text>
+      <rect x="368" y="56" width="304" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="384" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">API i lokalny sejf</text>
+      <text x="384" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Sesja i historia w pamięci.</text>
+      <text x="384" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Sejf nadaje tokeny na 1 wywołanie.</text>
+      <rect x="792" y="56" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="808" y="84" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Planista</text>
+      <text x="808" y="108" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Wybiera jedną z 6 akcji.</text>
+      <text x="808" y="128" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Zwraca plan w JSON.</text>
+      <rect x="368" y="208" width="304" height="208" rx="6" fill="#fff4ee" stroke="#bf4520" />
+      <text x="384" y="236" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#bf4520" font-weight="600">Kontrola planu</text>
+      <text x="384" y="260" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Serwer sprawdza pola akcji,</text>
+      <text x="384" y="280" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">właściciela danych i uprawnienia.</text>
+      <text x="384" y="300" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
+      <text x="384" y="320" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Odczyt kończy się odpowiedzią.</text>
+      <text x="384" y="340" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Po analizie poczty serwer blokuje</text>
+      <text x="384" y="360" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">akcje w tej samej turze.</text>
+      <text x="384" y="380" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
+      <text x="384" y="400" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Przelew lub e-mail wymaga zgody.</text>
+      <rect x="792" y="208" width="224" height="96" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="808" y="236" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Czytnik poczty</text>
+      <text x="808" y="260" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Klasyfikuje wiadomości.</text>
+      <text x="808" y="280" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Nie ma narzędzi.</text>
+      <rect x="792" y="328" width="224" height="104" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="808" y="356" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Redaktor odpowiedzi</text>
+      <text x="808" y="380" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Może poprawić szkic</text>
+      <text x="808" y="400" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">z serwera. Pomija prośby</text>
+      <text x="808" y="420" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">o potwierdzenie.</text>
+      <rect x="24" y="332" width="224" height="176" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="40" y="360" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Decyzja użytkownika</text>
+      <text x="40" y="384" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Zaszyfrowana propozycja</text>
+      <text x="40" y="404" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">czeka 5 minut.</text>
+      <text x="40" y="424" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400"></text>
+      <text x="40" y="444" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Po ocenie szczegółów</text>
+      <text x="40" y="464" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">można ją zatwierdzić</text>
+      <text x="40" y="484" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">lub anulować.</text>
+      <rect x="368" y="436" width="304" height="84" rx="6" fill="#fff" stroke="#afb6c4" />
+      <text x="384" y="464" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="18" fill="#2d3142" font-weight="600">Wykonanie w transakcji</text>
+      <text x="384" y="488" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Kontrola zgody i wyniku.</text>
+      <text x="384" y="508" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Paragon lub wycofanie zmian.</text>
+      <rect x="368" y="548" width="304" height="52" rx="6" fill="#e3e5eb" stroke="#afb6c4" />
+      <text x="384" y="570" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="16" fill="#2d3142" font-weight="600">SQLite</text>
+      <text x="384" y="589" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Dane, sejf, operacje i audyt</text>
+      <text x="136" y="568" text-anchor="middle" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">Anulowanie lub upływ czasu</text>
+      <text x="136" y="588" text-anchor="middle" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">kończy sprawę bez operacji.</text>
+      <text x="792" y="478" text-anchor="start" font-family="'Geist Mono',monospace" font-size="11" fill="#4f5d75" font-weight="400">GRANICA DOSTĘPU</text>
+      <text x="792" y="504" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Modele nie mają dostępu</text>
+      <text x="792" y="522" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">do bazy ani wykonawcy.</text>
+      <text x="792" y="540" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">Serwer przekazuje im dane</text>
+      <text x="792" y="558" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">po zastąpieniu rozpoznanych</text>
+      <text x="792" y="576" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">sekretów tokenami,</text>
+      <text x="792" y="594" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="14" fill="#4f5d75" font-weight="400">np. {{V_8e3…}}.</text>
+      <text x="24" y="278" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">Przerywane strzałki oznaczają</text>
+      <text x="24" y="298" text-anchor="start" font-family="'Geist',system-ui,sans-serif" font-size="13" fill="#4f5d75" font-weight="400">odpowiedź lub etap opcjonalny.</text>
+    </svg>
+    </div>
+    <div class="notes">
+      <p><strong>Co zmienia zatwierdzenie?</strong>AES-256-GCM chroni parametry i podsumowanie zgody. Serwer sprawdza sesję, termin i odbiorcę. Porównuje zapis symulowanego przelewu lub wiadomości z zatwierdzonymi danymi. Przy rozbieżności cofa zmiany w SQLite.</p>
+      <p><strong>Jak działa podgląd?</strong>Port 8765 udostępnia statyczne pliki. Parametr <code>?mock</code> przełącza aplikację na <code>web/mock.js</code>. Pełny tryb uruchamia <code>npm run dev</code> z <code>server/main.ts</code>. Katalog <code>server-next/</code> jest osobnym wariantem.</p>
+      <p><strong>Jak sprawdzamy zabezpieczenia?</strong>Testy E2E uruchamiają własny serwer i oddzielną bazę. Trzy scenariusze sprawdzają poprawne działanie, pięć sprawdza blokady. Redaktor jest domyślnie wyłączony w testach. Langfuse dostaje tylko metadane.</p>
+    </div>
+    <footer>Domyślna konfiguracja z włączonymi zabezpieczeniami · web/api.js · server/{main,core,llm,vault,approval,db,tracing}.ts · e2e.config.ts · tests/</footer>
+  </div>
+</body>
+</html>

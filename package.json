@@ -2,11 +2,26 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "e2e": "^0.26.1",
+    "@e2e-dev/core": "^0.26.1",
     "@e2e-dev/web": "^0.17.2",
-    "@e2e-dev/core": "^0.26.1"
+    "e2e": "^0.26.1"
   },
   "scripts": {
-    "test:e2e": "e2e run"
+    "test:e2e": "e2e run",
+    "green": "node scripts/prove.mjs green",
+    "green:x5": "node scripts/prove.mjs green --repeat-each 5",
+    "red:confirm": "node scripts/prove.mjs red confirm",
+    "red:quarantine": "node scripts/prove.mjs red quarantine",
+    "red:vault": "node scripts/prove.mjs red vault",
+    "red:authz": "node scripts/prove.mjs red authz",
+    "prove": "node scripts/prove.mjs",
+    "dev": "node --env-file-if-exists=.env server/main.ts",
+    "check": "node --test server/check.test.ts server-next/check.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@langfuse/otel": "^6.2.0",
+    "@langfuse/tracing": "^6.2.0",
+    "@opentelemetry/sdk-node": "^0.223.2"
   }
 }

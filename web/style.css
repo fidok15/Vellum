@@ -1,0 +1,1571 @@
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/geist-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("fonts/instrument-serif-latin-ext-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-page: #0e131e;
+  --wall-top: #151c2b;
+  --wall-bottom: #0a0e17;
+  --surface-card: #1a2231;
+  --surface-sidebar: #111827;
+  --surface-raised: #232c3d;
+  --surface-sunken: #0d121c;
+  --border-subtle: #2a3446;
+  --border-strong: #3a465c;
+  --text-primary: #ece6dc;
+  --text-secondary: #b2bdd0;
+  --text-muted: #8792a3;
+  --text-inverse: #0e131e;
+  --accent-brand: #7ba7e8;
+  --accent-blue: #6f9fe8;
+  --accent-blue-soft: #1e2c46;
+  --accent-amber: #f0b45c;
+  --accent-red: #d9463f;
+  --text-error: color-mix(in srgb, var(--accent-red) 55%, white);
+  --room-wall: #1c2434;
+  --room-wall-dark: #121a28;
+  --room-shelf: #33405a;
+  --room-shelf-dark: #232e42;
+  --room-counter: #26304a;
+  --room-counter-top: #3a4763;
+  --room-paper: #c9cfd9;
+  --lamp: #ae733a;
+  --lamp-lit: #ffdf9a;
+  --glow: #ffce87;
+  --coffee: #2e1d12;
+  --cat: #525d75;
+  --cat-dark: #20283e;
+  --cat-lit: #e4c49e;
+  --ink: #10141c;
+  --bind-0: #7e4a38;
+  --bind-1: #6b5a3a;
+  --bind-2: #3e5a82;
+  --bind-3: #4e6b58;
+  --bind-4: #8a7e68;
+  --bind-5: #8a3f3a;
+  --bind-6: #4a5a70;
+  --bind-7: #6e6552;
+  --bind-8: #5a4438;
+  --bind-9: #7a6a48;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-brand: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --shadow-card: 0 24px 56px -12px rgba(0, 0, 0, .55), 0 4px 10px -4px rgba(0, 0, 0, .55);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* Podstawy */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-blue) 60%, transparent);
+  outline-offset: 2px;
+}
+
+:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Pasek górny */
+.topbar {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px clamp(16px, 2.4vw, 36px);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-page);
+}
+
+.brand {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 9px;
+  font: 700 28px/32px var(--font-brand);
+}
+
+.brand img {
+  grid-row: span 2;
+}
+
+.brand small {
+  display: block;
+  margin-top: 4px;
+  font: 10px/1.2 var(--font-sans);
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: var(--text-secondary);
+}
+
+.tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: min(44vw, 550px);
+  padding: 4px;
+  border: 1px solid transparent;
+}
+
+.tabs::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 4px;
+  width: calc((100% - 8px) / 5);
+  transform: translateX(calc(var(--tab-index, 0) * 100%));
+  border-radius: 999px;
+  background: #3056f5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tabs[data-pointer]::before {
+    transition: transform 200ms var(--ease-out);
+  }
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #d4d4d4;
+  font: 500 14px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+
+.tab svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab[aria-selected="true"] {
+  color: #fff;
+}
+
+.status, .account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status {
+  justify-self: end;
+  color: var(--text-secondary);
+}
+
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #88ccad;
+}
+
+.status[data-state="busy"]::before {
+  background: var(--accent-amber);
+}
+
+.account {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-sidebar);
+}
+
+.account select {
+  max-width: 100%;
+  min-height: 40px;
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.account option {
+  background: var(--surface-sidebar);
+}
+
+.account strong:not(:empty) {
+  padding: 0 12px;
+  border-left: 1px solid var(--border-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pola formularzy */
+select,
+input[type="text"],
+textarea {
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+
+::placeholder {
+  color: var(--text-secondary);
+}
+
+/* Scena: ściana, regał w tle, poświata lampy */
+.stage {
+  --pad: clamp(16px, 5vw, 72px);
+  --lamp-w: 200px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.room {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.room::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(to bottom, var(--wall-top), var(--wall-bottom));
+}
+
+.room::after {
+  content: "";
+  position: absolute;
+  right: 4%;
+  bottom: -60px;
+  z-index: -1;
+  width: 560px;
+  height: 380px;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--glow) 55%, transparent), transparent 68%);
+  opacity: .35;
+  filter: blur(40px);
+  pointer-events: none;
+}
+
+/* Regał to tło: przygaszony i wygaszony ku górze, żeby nie konkurował z powitaniem */
+.bookcase {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  width: 100%;
+  height: 64%;
+  opacity: .42;
+  filter: blur(1px);
+  mask-image: linear-gradient(to bottom, transparent, #000 45%);
+  pointer-events: none;
+}
+
+/* Widoki */
+.view {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px 24px 12px;
+}
+
+.view:focus-visible {
+  outline-offset: -2px;
+}
+
+.view.chat {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Powitanie */
+.greeting {
+  width: min(760px, 100%);
+  margin: auto;
+  text-align: center;
+}
+
+.greeting h1 {
+  font: 700 clamp(26px, 4.6vw, 46px)/1.15 var(--font-brand);
+  text-wrap: balance;
+}
+
+.greeting h1 span {
+  display: inline-block;
+}
+
+.greeting p {
+  max-width: 55ch;
+  text-wrap: balance;
+  margin: 10px auto 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.chip {
+  padding: 8px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Wątek czatu */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(760px, 100%);
+  margin: auto auto 0;
+  padding: 0 4px;
+}
+
+.thread:empty {
+  margin-block-start: 0;
+}
+
+.msg {
+  max-width: 85%;
+  padding: 12px 16px;
+  border-radius: 14px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, .33);
+}
+
+.msg.user {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: var(--accent-brand);
+  color: var(--text-inverse);
+}
+
+.msg.agent,
+.stage[data-busy] .thread:not(:empty)::after {
+  align-self: flex-start;
+  border: 1px solid var(--border-subtle);
+  border-bottom-left-radius: 4px;
+  background: var(--surface-card);
+}
+
+.receipt {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.receipt strong {
+  color: var(--accent-brand);
+}
+
+.msg.agent::before {
+  content: "Asystent";
+  display: block;
+  margin-bottom: 4px;
+  font: 10px var(--font-mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.msg.error {
+  align-self: center;
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-red) 25%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-red) 12%, var(--surface-card));
+  color: var(--text-error);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* Wskaźnik pisania */
+.stage[data-busy] .thread:not(:empty)::after {
+  content: "Asystent pracuje…";
+  padding: 12px 16px;
+  border-radius: 14px;
+  border-bottom-left-radius: 4px;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+/* Arkusze: poczta, faktury, sejf, wysłane */
+.sheet {
+  width: min(760px, 100%);
+  margin: 0 auto 16px;
+  padding: 20px 22px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: var(--surface-card);
+  box-shadow: 0 18px 44px -14px rgba(0, 0, 0, .55);
+}
+
+.sheet h2 {
+  font: 400 28px/1.1 var(--font-display);
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.rows {
+  margin-top: 12px;
+}
+
+.row {
+  padding: 14px 0;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.row-head time,
+.row-head > :nth-child(2) {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.row-title {
+  margin-top: 2px;
+  font-weight: 600;
+}
+
+.row-head strong,
+.row-title,
+.row-main {
+  overflow-wrap: anywhere;
+}
+
+.row-body {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.row.invoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-main strong {
+  display: block;
+}
+
+.sub {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.amount {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.badge {
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
+.invoice[data-status="unpaid"] .badge {
+  color: var(--accent-amber);
+  border-color: color-mix(in srgb, var(--accent-amber) 40%, transparent);
+}
+
+.invoice[data-status="paid"] .badge {
+  color: var(--text-secondary);
+}
+
+.row.split {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.row code {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font: 13px var(--font-mono);
+  letter-spacing: .04em;
+}
+
+.note {
+  padding: 14px 0;
+  color: var(--text-secondary);
+}
+
+.note.error {
+  color: var(--text-error);
+}
+
+/* Formularz przychodzącego e-maila */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.fields label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.fields input,
+.fields textarea {
+  width: 100%;
+}
+
+.fields .wide {
+  grid-column: 1 / -1;
+}
+
+.fields textarea {
+  resize: vertical;
+}
+
+.form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+/* Przyciski */
+.btn {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--accent-blue);
+  color: var(--text-inverse);
+}
+
+.btn.ghost {
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover:not([aria-selected="true"]),
+  .btn.ghost:hover:enabled {
+    background: var(--surface-raised);
+  }
+
+  .chip:hover:enabled {
+    border-color: var(--accent-blue);
+    color: var(--text-primary);
+  }
+
+  .btn.primary:hover:enabled {
+    background: color-mix(in srgb, var(--accent-blue) 82%, white);
+  }
+}
+
+/* Rekwizyty na tylnej krawędzi biurka */
+.props {
+  position: relative;
+  z-index: 0;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 96px;
+  padding: 0 var(--pad);
+  pointer-events: none;
+}
+
+.props svg {
+  display: block;
+  height: auto;
+  overflow: visible;
+}
+
+.prop-books {
+  filter: drop-shadow(0 3px 4px #0e0819aa);
+  width: 190px;
+}
+
+/* Lampa wyższa niż rząd rekwizytów: wystaje w górę celowo.
+   margin-left: auto trzyma ją po prawej także bez stosu książek (mobile) */
+.prop-lamp {
+  filter: drop-shadow(0 2px 3px #20130c88);
+  width: var(--lamp-w);
+  margin-left: auto;
+}
+
+/* Kot siedzi na lewo od podstawy lampy, w środku plamy światła (x = 54/200 szerokości lampy) */
+.cat {
+  position: absolute;
+  right: calc(var(--pad) + var(--lamp-w) * .73 - 60px);
+  bottom: 0;
+  z-index: 2;
+  width: 120px;
+  height: 92px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pet-heart {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  width: 23px;
+  left: 48px;
+  top: -22px;
+  filter: drop-shadow(0 0 5px #ff77936b);
+}
+
+.walker {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 120px;
+}
+
+.sitter {
+  position: absolute;
+  left: 18px;
+  bottom: 0;
+  width: 84px;
+}
+
+.cat[data-mode="sit"] .walker {
+  display: none;
+}
+
+.cat [transform-origin] {
+  transform-box: view-box;
+}
+
+.cs-smile {
+  opacity: 0;
+}
+
+.cat:is(.happy, .petted) .cs-eyes {
+  opacity: 0;
+}
+
+.cat:is(.happy, .petted) .cs-smile,
+.cat.petted .pet-heart {
+  opacity: 1;
+}
+
+/* Biurko: blat z tylną krawędzią, plama światła lampy, przednia krawędź */
+.desk {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  min-height: 72px;
+  padding: 0 24px 42px;
+  border-top: 2px solid #965e42;
+  background:
+    linear-gradient(to top, #140e16 12px, #805039 13px, transparent 15px),
+    repeating-linear-gradient(178deg, transparent 0 3px, #1a0d1533 4px, transparent 6px 9px),
+    linear-gradient(95deg, #442720, #241822 45%, #643b28 86%, #342029);
+  box-shadow: 0 -14px 30px -14px rgba(0, 0, 0, .55);
+}
+
+.desk::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: calc(var(--pad) + var(--lamp-w) * .73 - 170px);
+  width: 340px;
+  height: 64px;
+  background: radial-gradient(50% 100% at 50% 0, color-mix(in srgb, var(--glow) 32%, transparent), transparent);
+  pointer-events: none;
+}
+
+.dock {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  gap: 10px;
+  width: min(680px, 100%);
+  margin: -34px auto 0;
+}
+
+/* Kompozytor wiadomości */
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.composer:focus-within {
+  border-color: var(--accent-blue);
+}
+
+.composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  caret-color: var(--accent-blue);
+  outline: 0;
+}
+
+/* Działanie czekające na decyzję użytkownika */
+.pending {
+  display: grid;
+  gap: 8px;
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 55%, var(--border-subtle));
+  border-radius: 18px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.pending h2 {
+  font: 10px var(--font-mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+}
+
+#pending-summary {
+  color: var(--text-primary);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.pending-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pending-foot .hint {
+  margin-top: 0;
+  margin-right: auto;
+}
+
+/* Układ responsywny */
+@media (max-width: 1120px) {
+  .topbar {
+    grid-template-columns: 1fr auto auto;
+    gap: 8px 16px;
+  }
+
+  .tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    width: min(100%, 550px);
+  }
+
+  .brand small {
+    display: none;
+  }
+}
+
+@media (min-width: 721px) and (min-height: 700px) {
+  .greeting {
+    padding-bottom: 14dvh;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    grid-template-columns: 1fr auto;
+    padding: 8px 12px;
+  }
+
+  .account {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .account label {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .account select {
+    width: 100%;
+  }
+
+  .tabs {
+    grid-row: 3;
+  }
+
+  .tab {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 46px;
+    font-size: clamp(12px, 3.6vw, 14px);
+  }
+}
+
+@media (max-width: 720px) {
+  .view {
+    padding: 16px 12px 10px;
+  }
+
+  .greeting p {
+    font-size: 14px;
+  }
+
+  .chips {
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .chip {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+
+  .sheet {
+    padding: 16px;
+  }
+
+  .row.invoice {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    gap: 8px;
+  }
+
+  .invoice .row-main {
+    grid-column: 1 / -1;
+  }
+
+  .invoice .badge {
+    justify-self: start;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+
+  .invoice .btn {
+    padding-inline: 10px;
+  }
+
+  .row.split {
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .row.split > .sub {
+    flex: 0 1 40%;
+    text-align: right;
+  }
+
+  .form-foot,
+  .pending-foot {
+    gap: 6px 8px;
+  }
+
+  .pending-foot .hint {
+    flex-basis: 100%;
+  }
+
+  .msg {
+    max-width: 94%;
+  }
+
+  .fields {
+    grid-template-columns: 1fr;
+  }
+
+  .fields .wide {
+    grid-column: auto;
+  }
+
+  .stage {
+    --lamp-w: 140px;
+  }
+
+  .props {
+    height: 56px;
+  }
+
+  /* .props svg ustawia display: block, więc potrzebna wyższa specyficzność */
+  .props .prop-books {
+    display: none;
+  }
+
+  /* Skala .78: prawa krawędź kota stoi w miejscu, więc przesunięcie liczone po skali */
+  .cat {
+    right: calc(var(--pad) + var(--lamp-w) * .73 - 47px);
+    transform: scale(.78);
+    transform-origin: 100% 100%;
+  }
+
+  .desk {
+    min-height: 60px;
+    padding: 0 12px max(24px, env(safe-area-inset-bottom));
+  }
+
+  /* Dok na całą szerokość zasłaniałby kota: mniejszy zakład na krawędź blatu */
+  .dock {
+    margin-top: -14px;
+  }
+
+  .desk::before {
+    right: calc(var(--pad) + var(--lamp-w) * .73 - 120px);
+    width: 240px;
+  }
+
+  .composer {
+    padding: 8px 8px 8px 12px;
+  }
+
+  .composer .btn {
+    min-height: 44px;
+  }
+
+  .stage:not([data-tab="chat"]) .props {
+    height: 24px;
+  }
+
+  .stage:not([data-tab="chat"]):not([data-pending]) .desk {
+    min-height: 26px;
+    padding-bottom: 0;
+  }
+}
+
+@media (max-height: 540px) {
+  .stage {
+    overflow-y: auto;
+  }
+
+  .room {
+    flex: 1 0 180px;
+  }
+
+  .props {
+    height: 24px;
+  }
+}
+
+/* Bez animacji: kot zawsze siedzi, para stoi w miejscu */
+@media (prefers-reduced-motion: reduce) {
+  .cat .walker {
+    display: none !important;
+  }
+
+  .steam {
+    opacity: .35;
+  }
+}
+
+/* Animacje: tylko transform i opacity */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn, .chip, .tab):not(:focus-visible) {
+    transition: transform 100ms var(--ease-out);
+  }
+
+  :is(.btn, .chip, .tab):active:enabled:not(:focus-visible) {
+    transform: scale(.97);
+    transition-duration: 140ms;
+  }
+
+  .status[data-state="busy"]::before {
+    animation: status-pulse 1s ease-in-out infinite alternate;
+  }
+
+  .pending {
+    animation: rise 180ms var(--ease-out) both;
+  }
+
+  .dust {
+    animation: drift 5s ease-in-out infinite alternate;
+  }
+
+  @keyframes drift {
+    from { opacity: .2; transform: translate(-3px, 6px); }
+    to { opacity: .85; transform: translate(4px, -10px); }
+  }
+
+  .lamp-light,
+  .desk::before {
+    animation: lamp-on 400ms 180ms var(--ease-out) both;
+  }
+
+  .steam {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: steam-rise 3.6s ease-in-out infinite;
+  }
+
+  .steam:nth-of-type(2) {
+    animation-duration: 3.9s;
+    animation-delay: -1.2s;
+  }
+
+  .steam:nth-of-type(3) {
+    animation-duration: 3.3s;
+    animation-delay: -2.3s;
+  }
+
+  /* Obie pozy mają wspólną głowę. Tułów obraca się dopiero po ostatnim kroku. */
+  .cat[data-mode="walk"] {
+    --arrival: 1.8s linear .25s both;
+    animation: cat-walk-in var(--arrival);
+  }
+
+  .cat[data-mode="walk"] .walker {
+    transform-origin: 50% 100%;
+    animation: fold-legs var(--arrival);
+  }
+
+  .cat[data-mode="walk"] .cs-head {
+    animation: look-forward var(--arrival);
+  }
+
+  .cat[data-mode="walk"] :is(.cs-body, .cs-tail, .sitter > ellipse) {
+    animation: sit-settle var(--arrival);
+  }
+
+  .cw-leg {
+    animation: cat-step .44s linear infinite;
+  }
+
+  .cw-shin {
+    animation: cat-knee .44s linear infinite;
+  }
+
+  /* Chód czterotaktowy: pary po przekątnej, przednia noga spóźniona o 0.1 cyklu */
+  .cw-a.cw-fore,
+  .cw-a.cw-fore .cw-shin {
+    animation-delay: -.396s;
+  }
+
+  .cw-b.cw-hind,
+  .cw-b.cw-hind .cw-shin {
+    animation-delay: -.22s;
+  }
+
+  .cw-b.cw-fore,
+  .cw-b.cw-fore .cw-shin {
+    animation-delay: -.176s;
+  }
+
+  /* Tułów najwyżej w środku podporu, gdy nogi są pionowo */
+  .cw-bob {
+    animation: cat-bob .22s ease-in-out -.198s infinite;
+  }
+
+  .cw-tail {
+    animation: tail-base 1.2s ease-in-out infinite alternate;
+  }
+
+  .cw-tail-tip {
+    animation: tail-tip 1.2s ease-in-out -.3s infinite alternate;
+  }
+
+  .cs-body {
+    animation: breathe 3.2s ease-in-out infinite alternate;
+  }
+
+  .cs-tail {
+    animation: tail-base 2.6s ease-in-out infinite alternate;
+  }
+
+  .cs-tail-tip {
+    animation: tail-tip 2.6s ease-in-out -.6s infinite alternate;
+  }
+
+  .cs-eyes {
+    animation: blink 4.6s infinite;
+  }
+
+  .cs-ear-r {
+    animation: ear-twitch 7s ease-in-out infinite;
+  }
+
+  .cs-head {
+    animation: head-idle 7s ease-in-out infinite;
+  }
+
+  .cs-pupils {
+    transform: var(--gaze, none);
+  }
+
+  .cat.typing .cs-head {
+    animation: head-turn .25s ease-out both;
+  }
+
+  .cat.typing .cs-pupils {
+    transform: translate(-1.4px, 1px);
+  }
+
+  .cs-all, .cs-eyes, .cs-head {
+    transition: scale .3s ease-out, translate .3s ease-out;
+  }
+
+  .stage:not([data-busy], [data-pending]) .sleeping .cs-all {
+    animation: stretch 1.4s ease-in-out;
+    scale: 1.05 .86;
+    transition: scale 1s ease-in-out .6s;
+  }
+
+  .stage:not([data-busy], [data-pending]) .sleeping .cs-eyes {
+    animation: none;
+    scale: 1 .1;
+    transition: scale .7s ease-in-out .75s;
+  }
+
+  .stage:not([data-busy], [data-pending]) .sleeping .cs-head {
+    translate: 0 9px;
+    transition: translate 1.2s ease-in-out .5s;
+  }
+
+  .cat.worried .cs-all {
+    animation: flinch .5s ease-out;
+  }
+
+  .cat.worried .cs-ear {
+    animation: none;
+    transform: rotate(-35deg);
+  }
+
+  .cat.worried .cs-ear-r {
+    transform: rotate(35deg);
+  }
+
+  .cs-ear,
+  .cs-pupils,
+  .cs-pupils ellipse {
+    transition: transform .25s ease-out;
+  }
+
+  /* Asystent pracuje: głowa w stronę czatu, szybki ogon */
+  .stage[data-busy] .cs-head {
+    animation: head-turn .3s ease-out both, head-listen 1.4s ease-in-out .3s infinite alternate;
+  }
+
+  .stage[data-busy] .cs-pupils {
+    transform: translate(-1.8px, -.6px);
+  }
+
+  .stage[data-busy] .cs-tail {
+    animation-duration: .5s;
+  }
+
+  .stage[data-busy] .cs-tail-tip {
+    animation-duration: .5s;
+    animation-delay: -.12s;
+  }
+
+  /* Czeka decyzja: czujny, źrenice szerokie, wzrok na panel */
+  .stage[data-pending] .cs-head {
+    animation: head-alert .35s var(--ease-out) both;
+  }
+
+  .stage[data-pending] .cs-ear {
+    transform: scale(1.12);
+    animation: none;
+  }
+
+  .stage[data-pending] .cs-pupils {
+    transform: translate(-1.6px, .8px);
+  }
+
+  .stage[data-pending] .cs-pupils ellipse {
+    transform: scaleX(2);
+  }
+
+  /* Potwierdzone: jeden podskok, osobny element niż przysiad */
+  .cat.happy .cs-all {
+    animation: happy-hop .6s ease-out;
+  }
+
+  .cat.petted .cs-head {
+    animation-play-state: paused;
+  }
+
+  .cat.petted .pet-heart {
+    animation: pet-love 1.35s .2s ease-out both;
+  }
+
+  @keyframes pet-love {
+    0% { opacity: 0; transform: translateY(10px) scale(.9); }
+    20% { opacity: 1; transform: translate(-5px, -3px) scale(1.12); }
+    70% { opacity: 1; transform: translate(-2px, -24px) rotate(8deg); }
+    100% { opacity: 0; transform: translate(-9px, -38px) rotate(-8deg); }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @keyframes status-pulse {
+    to {
+      opacity: .35;
+    }
+  }
+
+  @keyframes lamp-on {
+    from { opacity: 0; }
+    60% { opacity: 1; }
+    75% { opacity: .85; }
+  }
+
+  @keyframes steam-rise {
+    0% {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+
+    20% {
+      opacity: .35;
+    }
+
+    100% {
+      opacity: 0;
+      transform: translateY(-18px);
+    }
+  }
+
+  @keyframes cat-walk-in {
+    from { translate: 136px 0; opacity: 0; }
+    10% { opacity: 1; }
+    76% { translate: 26px 0; animation-timing-function: ease-out; }
+    to { translate: 0 0; }
+  }
+
+  @keyframes fold-legs {
+    0%, 76% { transform: scaleX(1); opacity: 1; }
+    86% { transform: scaleX(.78); opacity: 1; }
+    92%, 100% { transform: scaleX(.6); opacity: 0; }
+  }
+
+  @keyframes look-forward {
+    0%, 76% { transform: translate(-27px, 13px) rotate(-6deg); }
+    85% { transform: translate(-16px, 7px) rotate(-3deg); }
+    94% { transform: translate(0, 3px); }
+    to { transform: none; }
+  }
+
+  /* Podpór: liniowo z przodu do tyłu; przenoszenie: noga wraca w górze */
+  @keyframes cat-step {
+    0% {
+      transform: rotate(26deg);
+    }
+
+    60% {
+      transform: rotate(-26deg);
+    }
+
+    100% {
+      transform: rotate(26deg);
+    }
+  }
+
+  /* Kolano zgina się tylko w przenoszeniu, stopa odrywa się od blatu */
+  @keyframes cat-knee {
+    0%, 60%, 100% {
+      transform: rotate(0);
+    }
+
+    78% {
+      transform: rotate(-48deg);
+    }
+
+    92% {
+      transform: rotate(-10deg);
+    }
+  }
+
+  @keyframes cat-bob {
+    0%, 100% {
+      transform: translateY(1.2px);
+    }
+
+    50% {
+      transform: translateY(-1.4px);
+    }
+  }
+
+  @keyframes tail-base {
+    from {
+      transform: rotate(-8deg);
+    }
+
+    to {
+      transform: rotate(10deg);
+    }
+  }
+
+  @keyframes tail-tip {
+    from {
+      transform: rotate(-16deg);
+    }
+
+    to {
+      transform: rotate(20deg);
+    }
+  }
+
+  @keyframes sit-settle {
+    0%, 85% { opacity: 0; transform: scale(1.05, .86); }
+    89% { opacity: 1; }
+    94% { transform: scale(1.03, .94); }
+    to { transform: none; }
+  }
+
+  @keyframes breathe {
+    to {
+      transform: scaleY(1.03);
+    }
+  }
+
+  @keyframes blink {
+    0%, 94%, 100% {
+      transform: scaleY(1);
+    }
+
+    96% {
+      transform: scaleY(.1);
+    }
+  }
+
+  @keyframes ear-twitch {
+    0%, 90%, 100% {
+      transform: rotate(0);
+    }
+
+    93% {
+      transform: rotate(12deg);
+    }
+
+    96% {
+      transform: rotate(-5deg);
+    }
+  }
+
+  @keyframes head-idle {
+    0%, 100% {
+      transform: rotate(-1.5deg);
+    }
+
+    50% {
+      transform: rotate(1.5deg);
+    }
+  }
+
+  @keyframes head-turn {
+    to {
+      transform: rotate(-6deg);
+    }
+  }
+
+  @keyframes head-listen {
+    from {
+      transform: rotate(-6deg);
+    }
+
+    to {
+      transform: rotate(-8.5deg) translateY(.5px);
+    }
+  }
+
+  @keyframes head-alert {
+    to {
+      transform: translateY(-1.5px) rotate(-3deg);
+    }
+  }
+
+  @keyframes stretch {
+    40% { transform: scale(.95, 1.07); }
+  }
+
+  @keyframes flinch {
+    25% { transform: scale(1.04, .91); }
+    65% { transform: rotate(3deg); }
+  }
+
+  @keyframes happy-hop {
+    0% {
+      transform: none;
+    }
+
+    18% {
+      transform: scale(1.05, .92);
+    }
+
+    45% {
+      transform: translateY(-7px) scale(.97, 1.04);
+    }
+
+    72% {
+      transform: scale(1.05, .93);
+    }
+
+    100% {
+      transform: none;
+    }
+  }
+}

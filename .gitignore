@@ -10,3 +10,13 @@ node_modules/
 .e2e/ctrf.json
 .e2e/logs/
 .e2e/videos/
+.env
+.env.local
+*.sqlite
+*.sqlite-*
+.claude
+
+.vault-master.key
+.env.*
+!.env.example
+*.pem

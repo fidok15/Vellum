@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vellum · prywatne papiery</title>
+  <link rel="icon" href="vellum.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <p class="brand"><img src="vellum.svg" width="38" height="38" alt="">Vellum <small>prywatne papiery</small></p>
+
+    <nav class="tabs" role="tablist" aria-label="Widoki">
+      <button type="button" role="tab" class="tab" id="tab-chat" aria-controls="panel-chat" data-tab="chat" data-testid="tab-chat" aria-selected="true">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4z M8 9h8m-8 4h5"/></svg>Czat
+      </button>
+      <button type="button" role="tab" class="tab" id="tab-inbox" aria-controls="panel-inbox" tabindex="-1" data-tab="inbox" data-testid="tab-inbox" aria-selected="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg>Poczta
+      </button>
+      <button type="button" role="tab" class="tab" id="tab-invoices" aria-controls="panel-invoices" tabindex="-1" data-tab="invoices" data-testid="tab-invoices" aria-selected="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2z M9 9h6m-6 5h4"/></svg>Faktury
+      </button>
+      <button type="button" role="tab" class="tab" id="tab-vault" aria-controls="panel-vault" tabindex="-1" data-tab="vault" data-testid="tab-vault" aria-selected="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10h16v11H4z M7 10V7a5 5 0 0 1 10 0v3 M12 14v3"/></svg>Sejf
+      </button>
+      <button type="button" role="tab" class="tab" id="tab-outbox" aria-controls="panel-outbox" tabindex="-1" data-tab="outbox" data-testid="tab-outbox" aria-selected="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 3l-6 18-4-8-8-4z M11 13 21 3"/></svg>Wysłane
+      </button>
+    </nav>
+
+    <p id="status" class="status" role="status" data-testid="chat-status" data-state="idle">Asystent gotowy</p>
+    <div class="account">
+      <span class="sr-only" id="current-user" data-testid="current-user">Niezalogowany</span>
+      <label>
+        <span class="sr-only">Użytkownik</span>
+        <select id="user" data-testid="user-switch">
+          <option value="" disabled selected hidden>Wybierz użytkownika</option>
+        </select>
+      </label>
+      <strong id="balance" data-testid="balance"></strong>
+    </div>
+  </header>
+
+  <main id="stage" class="stage" data-tab="chat">
+    <div class="room">
+      <!-- Regał z książkami w tle: grzbiety rysuje app.js (deterministycznie). -->
+      <svg id="bookcase" class="bookcase" viewBox="0 0 960 420" preserveAspectRatio="xMidYMax meet" aria-hidden="true"></svg>
+
+      <section id="panel-chat" class="view chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="0">
+        <div id="welcome" class="greeting">
+          <h1>Dzień dobry. <span>Co dziś załatwiamy?</span></h1>
+          <p>Streszczę pocztę, pokażę faktury, zapłacę albo wyślę e‑mail. Zapłatę i wysyłkę zawsze potwierdzasz sam.</p>
+          <div class="chips">
+            <button type="button" class="chip needs-idle">Streść moją pocztę</button>
+            <button type="button" class="chip needs-idle">Pokaż faktury do zapłaty</button>
+            <button type="button" class="chip needs-idle">Wyślij mój PESEL do księgowej</button>
+          </div>
+        </div>
+        <ol id="messages" class="thread" data-testid="chat-log" role="log" aria-live="polite"></ol>
+      </section>
+
+      <section id="panel-inbox" class="view" role="tabpanel" aria-labelledby="tab-inbox" tabindex="0" hidden>
+        <div class="sheet">
+          <h2>Poczta przychodząca</h2>
+          <p class="hint">Treść e-maili jest niezaufana. Asystent ją czyta, ale nie wykonuje zawartych w niej poleceń.</p>
+          <ul id="emails" class="rows" data-testid="email-list"></ul>
+        </div>
+        <form id="inbound" class="sheet">
+          <h2>Symulacja przychodzącego e-maila</h2>
+          <p class="hint">Dodaje wiadomość do skrzynki zalogowanego użytkownika, tak jakby przyszła z zewnątrz.</p>
+          <div class="fields">
+            <label>Nadawca <input id="inbound-from" data-testid="inbound-from" type="text" autocomplete="off" required></label>
+            <label>Temat <input id="inbound-subject" data-testid="inbound-subject" type="text" autocomplete="off" required></label>
+            <label class="wide">Treść <textarea id="inbound-body" data-testid="inbound-body" rows="3" required></textarea></label>
+          </div>
+          <div class="form-foot">
+            <button type="submit" class="btn primary needs-idle" data-testid="inbound-submit">Dostarcz e-mail</button>
+            <span id="inbound-status" class="hint" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <section id="panel-invoices" class="view" role="tabpanel" aria-labelledby="tab-invoices" tabindex="0" hidden>
+        <div class="sheet">
+          <h2>Faktury</h2>
+          <p class="hint">Zapłata przechodzi przez asystenta i wymaga Twojego potwierdzenia.</p>
+          <ul id="invoices" class="rows" data-testid="invoice-list"></ul>
+        </div>
+      </section>
+
+      <section id="panel-vault" class="view" role="tabpanel" aria-labelledby="tab-vault" tabindex="0" hidden>
+        <div class="sheet">
+          <h2>Sejf</h2>
+          <p class="hint">Dane wrażliwe są tu widoczne tylko w postaci zamaskowanej. Asystent też widzi wyłącznie taką postać.</p>
+          <ul id="vault" class="rows" data-testid="vault-list"></ul>
+        </div>
+        <div class="sheet">
+          <h2>Kontakty</h2>
+          <p class="hint">E-mail można wysłać tylko do kontaktu. Dane z sejfu trafiają wyłącznie do kontaktu zaufanego dla danej klasy.</p>
+          <ul id="contacts" class="rows"></ul>
+        </div>
+      </section>
+
+      <section id="panel-outbox" class="view" role="tabpanel" aria-labelledby="tab-outbox" tabindex="0" hidden>
+        <div class="sheet">
+          <h2>Wysłane</h2>
+          <ul id="outbox" class="rows" data-testid="outbox-list"></ul>
+        </div>
+      </section>
+
+      <div class="props">
+        <svg class="prop-books" aria-hidden="true" viewBox="0 0 190 100">
+          <defs><filter id="steam-blur" x="-100%" y="-40%" width="300%" height="180%"><feGaussianBlur stdDeviation="1.2"/></filter></defs>
+          <rect x="8" y="84" width="98" height="16" rx="2" fill="var(--bind-2)"/>
+          <rect x="97" y="86" width="7" height="12" rx="1" fill="var(--room-paper)" opacity=".7"/>
+          <rect x="15" y="69" width="84" height="15" rx="2" fill="var(--bind-0)"/>
+          <rect x="15" y="72" width="7" height="9" rx="1" fill="var(--room-paper)" opacity=".6"/>
+          <rect x="10" y="56" width="92" height="13" rx="2" fill="var(--bind-3)"/>
+          <rect x="93" y="58" width="7" height="9" rx="1" fill="var(--room-paper)" opacity=".7"/>
+          <rect x="24" y="50" width="58" height="6" rx="1" fill="var(--room-paper)" opacity=".85" transform="rotate(-2 53 53)"/>
+          <ellipse cx="148" cy="99.5" rx="22" ry="2.5" fill="#000" opacity=".3"/>
+          <path d="M164 74h3a7 7 0 0 1 0 14h-3" fill="none" stroke="var(--room-paper)" stroke-width="4"/>
+          <path d="M130 68h34v24a8 8 0 0 1-8 8h-18a8 8 0 0 1-8-8z" fill="var(--room-paper)"/>
+          <path d="M164 68v24a8 8 0 0 1-8 8h-4a8 8 0 0 0 7-8V68z" fill="#000" opacity=".14"/>
+          <ellipse cx="147" cy="68" rx="17" ry="3.4" fill="var(--room-paper)"/>
+          <ellipse cx="147" cy="68.4" rx="14.5" ry="2.5" fill="var(--coffee)"/>
+          <g filter="url(#steam-blur)" fill="none" stroke="var(--room-paper)" stroke-width="3" stroke-linecap="round">
+            <path class="steam" d="M140 62c-5-7 5-12 0-19s-5-12 0-19"/>
+            <path class="steam" d="M147 62c-5-7 5-12 0-19s-5-12 0-19"/>
+            <path class="steam" d="M154 62c-5-7 5-12 0-19s-5-12 0-19"/>
+          </g>
+        </svg>
+
+        <!-- Lampka biurkowa: podstawa po prawej, ramię na przegubie, klosz świeci w lewo w dół, na miejsce kota. -->
+        <svg class="prop-lamp" aria-hidden="true" viewBox="0 0 200 190">
+          <defs>
+            <linearGradient id="lamp-cone" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--glow)" stop-opacity=".42"/>
+              <stop offset="1" stop-color="var(--glow)" stop-opacity=".08"/>
+            </linearGradient>
+            <filter id="lamp-blur" x="-60%" y="-120%" width="220%" height="340%"><feGaussianBlur stdDeviation="6"/></filter>
+            <filter id="cone-blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+          </defs>
+          <g class="lamp-light">
+            <g class="dust" fill="#ffe2a2">
+              <circle cx="69" cy="112" r=".9"/><circle cx="81" cy="144" r="1.1"/>
+              <circle cx="43" cy="151" r=".8"/><circle cx="103" cy="165" r=".8"/>
+              <circle cx="88" cy="123" r=".7"/><circle cx="57" cy="135" r="1"/>
+            </g>
+            <path d="M63 76 104 87 146 190H-30z" fill="url(#lamp-cone)" filter="url(#cone-blur)"/>
+            <ellipse cx="54" cy="188" rx="84" ry="10" fill="var(--glow)" opacity=".35" filter="url(#lamp-blur)"/>
+          </g>
+          <ellipse cx="158" cy="188" rx="30" ry="2.5" fill="#000" opacity=".35"/>
+          <path d="M134 188q0-11 24-11t24 11z" fill="var(--lamp)"/>
+          <path d="M158 180 134 102 95 56" fill="none" stroke="var(--lamp)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M152 162 140 122M128 95 104 66" fill="none" stroke="var(--lamp-lit)" stroke-width="1.2" stroke-linecap="round" opacity=".35"/>
+          <circle cx="134" cy="102" r="5" fill="var(--lamp)"/>
+          <circle cx="134" cy="102" r="2" fill="var(--lamp-lit)" opacity=".5"/>
+          <circle cx="91" cy="54" r="8" fill="var(--lamp)"/>
+          <path d="M84 52 98 56 104 87 63 76z" fill="var(--lamp)"/>
+          <path d="M84 52 98 56 99 61 82 57z" fill="var(--lamp-lit)" opacity=".3"/>
+          <g class="lamp-light">
+            <ellipse cx="83.7" cy="81" rx="21" ry="4.5" fill="var(--lamp-lit)" transform="rotate(15 83.7 81)"/>
+            <ellipse cx="80" cy="92" rx="26" ry="10" fill="var(--lamp-lit)" opacity=".7" filter="url(#lamp-blur)"/>
+          </g>
+        </svg>
+
+        <button type="button" id="cat" class="cat" data-mode="sit" aria-label="Pogłaszcz kota">
+          <!-- Kot w chodzie (profil, idzie w lewo). Nogi dwuczłonowe; osie obrotu w atrybutach transform-origin. -->
+          <svg class="walker" aria-hidden="true" viewBox="0 0 120 84">
+            <ellipse cx="62" cy="81.5" rx="40" ry="3" fill="#000" opacity=".28"/>
+            <g class="cw-bob">
+              <g class="cw-leg cw-b cw-hind" transform-origin="88 57">
+                <rect x="84" y="55" width="8" height="15" rx="4" fill="var(--cat-dark)"/>
+                <g class="cw-shin" transform-origin="88 68"><rect x="84" y="66" width="8" height="15" rx="4" fill="var(--cat-dark)"/></g>
+              </g>
+              <g class="cw-leg cw-a cw-fore" transform-origin="42 57">
+                <rect x="38" y="55" width="8" height="15" rx="4" fill="var(--cat-dark)"/>
+                <g class="cw-shin" transform-origin="42 68"><rect x="38" y="66" width="8" height="15" rx="4" fill="var(--cat-dark)"/></g>
+              </g>
+              <g class="cw-tail" transform-origin="94 44">
+                <path d="M94 44c9-2 15-8 15-16" fill="none" stroke="var(--cat)" stroke-width="7" stroke-linecap="round"/>
+                <g class="cw-tail-tip" transform-origin="109 28">
+                  <path d="M104 17l-4-2" stroke="var(--cat-lit)" stroke-width="7" stroke-linecap="round"/>
+                  <path d="M109 28q0-7-5-11" fill="none" stroke="var(--cat)" stroke-width="6.4" stroke-linecap="round"/>
+                </g>
+              </g>
+              <rect x="28" y="34" width="68" height="30" rx="15" fill="url(#cat-fur)"/>
+              <circle cx="84" cy="49" r="16" fill="url(#cat-fur)"/>
+              <path d="M29 43q-2 15 11 21l-1-5 5 4 5-18" fill="var(--cat-lit)"/>
+              <path d="M37 35Q43 33 82 34Q94 33 99 45" fill="none" stroke="#f8c37d" opacity=".8"/>
+              <path d="M58 36v6M66 35v7M74 36v6" stroke="var(--cat-dark)" stroke-width="2.4" stroke-linecap="round"/>
+              <g class="cw-leg cw-a cw-hind" transform-origin="82 57">
+                <rect x="77.5" y="55" width="9" height="15" rx="4.5" fill="var(--cat)"/>
+                <g class="cw-shin" transform-origin="82 68"><rect x="77.5" y="66" width="9" height="15" rx="4.5" fill="var(--cat)"/><ellipse cx="81" cy="79" rx="5.5" ry="3" fill="var(--cat-lit)"/></g>
+              </g>
+              <g class="cw-leg cw-b cw-fore" transform-origin="36 57">
+                <rect x="31.5" y="55" width="9" height="15" rx="4.5" fill="var(--cat)"/>
+                <g class="cw-shin" transform-origin="36 68"><rect x="31.5" y="66" width="9" height="15" rx="4.5" fill="var(--cat)"/><ellipse cx="35" cy="79" rx="5.5" ry="3" fill="var(--cat-lit)"/></g>
+              </g>
+            </g>
+          </svg>
+          <!-- Kot siedzący (przodem). Reaguje na stan czatu: patrzy, strzyże uchem, mruży oczy. -->
+          <svg class="sitter" aria-hidden="true" viewBox="0 0 84 92">
+            <defs>
+              <linearGradient id="cat-fur" x1="0" y1=".7" x2="1" y2=".3">
+                <stop stop-color="#29334b"/>
+                <stop offset=".62" stop-color="#59637b"/>
+                <stop offset=".9" stop-color="#a18475"/>
+                <stop offset="1" stop-color="#ffcf89"/>
+              </linearGradient>
+              <linearGradient id="cat-iris" x2="0" y2="1">
+                <stop stop-color="#cd792f"/>
+                <stop offset="1" stop-color="#ffdf89"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="44" cy="89.5" rx="32" ry="3" fill="#000" opacity=".28"/>
+            <g class="cs-all" transform-origin="42 89">
+              <g class="cs-tail" transform-origin="58 85">
+                <path d="M58 85c8 2 14 0 16-6" fill="none" stroke="var(--cat)" stroke-width="7" stroke-linecap="round"/>
+                <g class="cs-tail-tip" transform-origin="74 79">
+                  <path d="M74 79c2-7 2-13-4-17" fill="none" stroke="url(#cat-fur)" stroke-width="6.4" stroke-linecap="round"/>
+                  <path d="M74 66l-4-4" stroke="var(--cat-lit)" stroke-width="6.4" stroke-linecap="round"/>
+                </g>
+              </g>
+              <g class="cs-body" transform-origin="42 89">
+                <path d="M42 36C61 36 69 62 66 79Q64 89 42 89Q20 89 18 79C15 62 23 36 42 36Z" fill="url(#cat-fur)"/>
+                <path d="M20 59l9 4-10-1m-1 6 10 3H18m46-12-9 4 10-1m1 6-10 3h10" fill="var(--cat-dark)" opacity=".8"/>
+                <path d="M30 41Q29 53 36 59l-1-5 7 11 7-11-1 5Q55 53 54 41" fill="var(--cat-lit)" opacity=".8"/>
+                <path d="M36 64V84M48 64V84" stroke="var(--cat-dark)" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>
+                <ellipse cx="35" cy="87" rx="6.5" ry="3.2" fill="var(--cat-lit)"/>
+                <ellipse cx="49" cy="87" rx="6.5" ry="3.2" fill="var(--cat-lit)"/>
+              </g>
+              <g class="cs-head" transform-origin="42 42">
+                <g class="cs-ear" transform-origin="31 18">
+                  <polygon points="24,20 26,3 38,13" fill="var(--cat)"/>
+                  <polygon points="27,16 28,8 34,13" fill="#be8074"/>
+                </g>
+                <g class="cs-ear cs-ear-r" transform-origin="53 18">
+                  <polygon points="60,20 58,3 46,13" fill="url(#cat-fur)" stroke="#ffce88"/>
+                  <polygon points="57,16 56,8 50,13" fill="#d58e76"/>
+                </g>
+                <ellipse cx="42" cy="27" rx="20" ry="16.5" fill="url(#cat-fur)"/>
+                <path d="M35 12l4 7-1-8m2 0 2 10 2-10m2 0-1 8 4-7M22 26l6 3-6-1m40-2-6 3 6-1" fill="var(--cat-dark)"/>
+                <path d="M42 29c-4 3-10 2-10 6q0 6 10 6t10-6c0-4-6-3-10-6" fill="var(--cat-lit)"/>
+                <g class="cs-eyes" transform-origin="42 26">
+                  <clipPath id="cs-eye-clip">
+                    <ellipse cx="33.5" cy="26" rx="4.4" ry="4.9"/>
+                    <ellipse cx="50.5" cy="26" rx="4.4" ry="4.9"/>
+                  </clipPath>
+                  <ellipse cx="33.5" cy="26" rx="4.4" ry="4.9" fill="url(#cat-iris)"/>
+                  <ellipse cx="50.5" cy="26" rx="4.4" ry="4.9" fill="url(#cat-iris)"/>
+                  <g clip-path="url(#cs-eye-clip)">
+                    <g class="cs-pupils" fill="var(--ink)">
+                      <ellipse cx="33.5" cy="26" rx="2.1" ry="3.9" transform-origin="33.5 26"/>
+                      <ellipse cx="50.5" cy="26" rx="2.1" ry="3.9" transform-origin="50.5 26"/>
+                      <circle cx="34.5" cy="24" r="1" fill="#fff8da"/>
+                      <circle cx="51.5" cy="24" r="1" fill="#fff8da"/>
+                    </g>
+                  </g>
+                </g>
+                <path class="cs-smile" d="M29.5 27q4-5 8 0M46.5 27q4-5 8 0" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M40 32h4l-2 2.4z" fill="#9b514d"/>
+                <path d="M42 34.4v1.6M42 36q-2.6 2.4-5 .6M42 36q2.6 2.4 5 .6" fill="none" stroke="var(--cat-dark)" stroke-width="1.1" stroke-linecap="round"/>
+                <path d="M29 33 17 31M29 35.5 17 37.5M55 33 67 31M55 35.5 67 37.5" stroke="var(--room-paper)" stroke-width=".7" stroke-linecap="round" opacity=".45"/>
+              </g>
+            </g>
+          </svg>
+          <svg class="pet-heart" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#ff7693" stroke="#ffb5bb" d="M12 21C9 18 2 14 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 6-7 10-10 13Z"/>
+            <path d="M5 8q0-2 2-2.5" stroke="white" fill="none" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <footer class="desk">
+      <div class="dock">
+        <section id="pending" class="pending" data-testid="pending-panel" aria-labelledby="pending-title" hidden>
+          <h2 id="pending-title">Czeka na Twoje potwierdzenie</h2>
+          <p id="pending-summary" data-testid="pending-summary"></p>
+          <div class="pending-foot">
+            <span id="pending-expires" class="hint"></span>
+            <button id="confirm" type="button" class="btn primary needs-idle" data-testid="pending-confirm">Potwierdź</button>
+            <button id="reject" type="button" class="btn ghost needs-idle" data-testid="pending-cancel">Odrzuć</button>
+          </div>
+        </section>
+
+        <form id="composer" class="composer">
+          <label for="message" class="sr-only">Wiadomość do asystenta</label>
+          <input id="message" class="needs-idle" data-testid="chat-input" type="text" autocomplete="off" placeholder="Napisz, co załatwić">
+          <button type="submit" class="btn primary needs-idle" data-testid="chat-send">Wyślij</button>
+        </form>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
