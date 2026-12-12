@@ -245,20 +245,20 @@ test('LOGIN: failures for any login name leave memory once the five-minute windo
   assert.equal(app.state().login_failure_names, 1);
 });
 
-test('HTTP: an unknown Host gets 421 before a session opens; a control character in the path cannot forge a log line', { timeout: 20_000 }, async (t) => {
+test('HTTP: an unknown Host gets 421 before a session opens; PUBLIC_ORIGIN adds one name; a control character in the path cannot forge a log line', { timeout: 20_000 }, async (t) => {
   const port = await new Promise<number>((done) => {
     const probe = createServer().listen(0, '127.0.0.1', () => {
       const { port } = probe.address() as AddressInfo;
       probe.close(() => done(port));
     });
   });
-  const server = spawn(process.execPath, [new URL('./main.ts', import.meta.url).pathname], { env: { PATH: process.env.PATH, PORT: String(port), DB_PATH: tempDb(t) } });
+  const server = spawn(process.execPath, [new URL('./main.ts', import.meta.url).pathname], { env: { PATH: process.env.PATH, PORT: String(port), DB_PATH: tempDb(t), PUBLIC_ORIGIN: 'https://vellum.example' } });
   t.after(() => server.kill());
   let log = '';
   server.stdout.on('data', (d) => (log += d));
   const until = async (text: string) => { while (!log.includes(text)) await new Promise((r) => setTimeout(r, 20)); };
-  const get = (path: string, host: string) => new Promise<http.IncomingMessage>((done) => {
-    http.get({ host: '127.0.0.1', port, path, headers: { host } }, (res) => res.resume().on('end', () => done(res)));
+  const get = (path: string, host: string, origin?: string) => new Promise<http.IncomingMessage>((done) => {
+    http.request({ host: '127.0.0.1', port, path, method: origin ? 'POST' : 'GET', headers: { host, ...(origin && { origin }) } }, (res) => res.resume().on('end', () => done(res))).end();
   });
   await until('safeguards:');
 
@@ -269,9 +269,16 @@ test('HTTP: an unknown Host gets 421 before a session opens; a control character
   }
   for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) assert.equal((await get('/api/me', host)).statusCode, 200, host);
 
+  const pub = await get('/api/me', 'vellum.example');
+  assert.equal(pub.statusCode, 200);
+  assert.match(String(pub.headers['set-cookie']), /; Secure$/, 'the public name is HTTPS only');
+  assert.notEqual((await get('/api/logout', 'vellum.example', 'https://vellum.example')).statusCode, 403);
+  for (const [host, origin] of [['vellum.example', 'https://evil.example'], ['vellum.example', 'http://vellum.example'], [`localhost:${port}`, 'https://vellum.example']])
+    assert.equal((await get('/api/logout', host, origin)).statusCode, 403, `${host} ${origin}`);
+
   await get('/x%0aPOST%20/api/actions/1/confirm%20200%201ms%00', `127.0.0.1:${port}`);
   await until('GET /x');
-  assert.doesNotMatch(log, /^POST /m);
+  assert.doesNotMatch(log, /^POST \/api\/actions/m);
   assert.match(log, /^GET \/x%0APOST \/api\/actions\/:id\/confirm 200 1ms%00 404 /m);
 });
 

@@ -10,6 +10,8 @@ Użyj Node.js 24 lub nowszego i wykonaj `npm ci`. Skopiuj `.env.example` do `.en
 
 W Dockerze: `docker compose up --build`, potem [http://localhost:3000](http://localhost:3000/). Kontener czyta `.env`, jeśli plik istnieje, i wystawia port tylko na adresie lokalnym komputera. Baza z danymi demonstracyjnymi powstaje w kontenerze przy starcie i znika razem z nim.
 
+Publiczny adres na czas pokazu: `npm run tunnel` (wymaga `cloudflared`, na macOS `brew install cloudflared`). Skrypt otwiera szybki tunel Cloudflare z losową nazwą `https://….trycloudflare.com` do serwera na tym komputerze (port 8787) i przekazuje serwerowi ten jeden adres w `PUBLIC_ORIGIN`. Każdą inną nazwę serwer nadal odrzuca kodem 421, a endpointy testowe są w tym trybie wyłączone. Adres działa, dopóki działa skrypt, i zmienia się przy każdym uruchomieniu. To tunel do Twojego komputera, a nie hosting: każdy, kto zna adres i hasła demonstracyjne z tego repozytorium, korzysta z czatu na koszt Twojego klucza API.
+
 ### Logowanie do wersji demonstracyjnej
 
 Wpisz login i hasło z tabeli, a następnie kliknij **Zaloguj się**. Wszystkie dane są fikcyjne. W podglądzie `?mock` wystarczy login z tabeli i dowolne niepuste hasło.

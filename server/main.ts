@@ -77,6 +77,9 @@ async function serveStatic(pathname: string, res: http.ServerResponse) {
 }
 
 const port = Number(process.env.PORT ?? 3000);
+// PUBLIC_ORIGIN (https://name): the one extra name this server answers to, for a demo behind a TLS proxy (npm run tunnel).
+const publicOrigin = process.env.PUBLIC_ORIGIN;
+const publicHost = publicOrigin && new URL(publicOrigin).host;
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   const method = req.method ?? 'GET';
@@ -87,7 +90,8 @@ const server = http.createServer(async (req, res) => {
   };
   try {
     // DNS rebinding: a page on another name that resolves to 127.0.0.1 would otherwise count as same-origin.
-    if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`) return json(421, { error: 'Nieznany host.' });
+    const host = req.headers.host;
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}` && host !== publicHost) return json(421, { error: 'Nieznany host.' });
     const url = new URL(req.url ?? '/', 'http://localhost');
     pathname = decodeURIComponent(url.pathname);
     if (!pathname.startsWith('/api/')) {
@@ -96,13 +100,13 @@ const server = http.createServer(async (req, res) => {
     }
     // Same-origin only for anything that changes state (the cookie is SameSite=Strict as well).
     const origin = req.headers.origin;
-    if (method !== 'GET' && origin && origin !== `http://${req.headers.host}`) return json(403, { error: 'Niedozwolone źródło żądania.' });
+    if (method !== 'GET' && origin && origin !== (host === publicHost ? publicOrigin : `http://${host}`)) return json(403, { error: 'Niedozwolone źródło żądania.' });
 
     const cookieSid = /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie ?? '')?.[1];
     const current = app.openSession(cookieSid);
     const result = await api(method, pathname, current, req);
     const sid = result?.sid ?? current;
-    const headers: Record<string, string> = sid === cookieSid ? {} : { 'Set-Cookie': `sid=${sid}; HttpOnly; SameSite=Strict; Path=/` };
+    const headers: Record<string, string> = sid === cookieSid ? {} : { 'Set-Cookie': `sid=${sid}; HttpOnly; SameSite=Strict; Path=/${host === publicHost ? '; Secure' : ''}` };
     if (!result) return json(404, { error: 'Nie ma takiego zasobu.' }, headers);
     json(result.status, result.body, headers);
   } catch (err) {
