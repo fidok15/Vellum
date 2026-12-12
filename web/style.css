@@ -117,7 +117,6 @@ ol {
 
 button,
 input,
-select,
 textarea {
   font: inherit;
   color: inherit;
@@ -269,16 +268,27 @@ textarea {
   background: var(--surface-sidebar);
 }
 
-.account select {
-  max-width: 100%;
-  min-height: 40px;
-  border: 0;
-  background-color: transparent;
-  cursor: pointer;
+body[data-login] :is(.tabs, .status, [role="tabpanel"], .dock) {
+  display: none;
 }
 
-.account option {
-  background: var(--surface-sidebar);
+#login-view {
+  display: flex;
+  flex-direction: column;
+}
+
+#login {
+  width: min(360px, 100%);
+  margin: auto;
+}
+
+#login input {
+  font-size: 16px;
+}
+
+#login-error:not(:empty) {
+  margin-top: 12px;
+  color: var(--text-error);
 }
 
 .account strong:not(:empty) {
@@ -288,7 +298,7 @@ textarea {
 }
 
 /* Pola formularzy */
-select,
+input[type="password"],
 input[type="text"],
 textarea {
   padding: 8px 12px;
@@ -934,7 +944,7 @@ textarea {
 }
 
 /* Układ responsywny */
-@media (max-width: 1120px) {
+@media (max-width: 1330px) {
   .topbar {
     grid-template-columns: 1fr auto auto;
     gap: 8px 16px;
@@ -958,7 +968,7 @@ textarea {
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 740px) {
   .topbar {
     grid-template-columns: 1fr auto;
     padding: 8px 12px;
@@ -967,15 +977,12 @@ textarea {
   .account {
     grid-column: 1 / -1;
     grid-row: 2;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
 
-  .account label {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .account select {
-    width: 100%;
+  .account .btn {
+    padding-inline: 8px;
   }
 
   .tabs {

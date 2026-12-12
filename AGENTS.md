@@ -2,7 +2,7 @@
 
 Stan aplikacji z 12 grudnia 2026 r. po [PR #2](https://github.com/fidok15/Vellum/pull/2) (`820e7d3`). Przed pracą sprawdź `git status -sb` i zmiany od tej wersji.
 
-**Działa demo konkursowe Challenge I na fikcyjnych danych.** Można streścić pocztę, opłacić fakturę i przekazać PESEL uprawnionej księgowej. Płatność i wysyłka zmieniają stan SQLite. Wybór użytkownika symuluje logowanie. Nie ma połączenia z bankiem ani dostawcą poczty.
+**Działa demo konkursowe Challenge I na fikcyjnych danych.** Można streścić pocztę, opłacić fakturę i przekazać PESEL uprawnionej księgowej. Płatność i wysyłka zmieniają stan SQLite. Domyślny serwer sprawdza hasła przez scrypt i zmienia identyfikator sesji przy logowaniu. Fikcyjne dane logowania są w [README](README.md). Nie ma połączenia z bankiem ani dostawcą poczty.
 
 ## Start i sposób pracy
 
@@ -39,7 +39,7 @@ Poniższe punkty to propozycje do wyboru. Nie zostały wdrożone.
 1. **Wyjaśnić odmowę w UI.** Zacząć od rozbieżności kwoty. Pokazać użytkownikowi kwotę z jego polecenia i z jego faktury oraz poprosić o nową dyspozycję. Test powinien potwierdzić brak oczekującej zgody i zmian salda.
 2. **Pokazać przebieg decyzji na żywo.** Oprzeć statusy na rzeczywistych zdarzeniach audytu. Odróżnić blokadę, oczekiwanie na zgodę, wykonanie i wycofanie. Nie wyświetlać surowych danych ani promptów.
 3. **Zmierzyć skuteczność weryfikatora.** Przygotować polskie pary próśb z negacją, warunkiem, brakującą kwotą i zmianą odbiorcy. Porównać błędne zgody i odmowy dla obecnej konfiguracji oraz innego modelu. Bielik z Pirate Face pozostaje kandydatem do osobnego eksperymentu.
-4. **Przed użyciem prawdziwych danych** wdrożyć uwierzytelnianie, ochronę sesji, szyfrowanie trwałych danych i zarządzanie kluczami. Przed przeniesieniem zmian z `server-next/` sprawdzić zgodność przepływu zgody, migrację i odtworzenie bazy.
+4. **Przed użyciem prawdziwych danych** wdrożyć drugi składnik uwierzytelniania, HTTPS, wygasanie sesji, szyfrowanie trwałych danych i zarządzanie kluczami. Przed przeniesieniem zmian z `server-next/` sprawdzić zgodność przepływu zgody, migrację i odtworzenie bazy.
 
 ## Konkurs i materiały
 

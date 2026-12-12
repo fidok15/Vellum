@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
-<body>
+<body data-login>
   <header class="topbar">
     <p class="brand"><img src="vellum.svg" width="38" height="38" alt="">Vellum <small>prywatne papiery</small></p>
 
@@ -31,15 +31,12 @@
     </nav>
 
     <p id="status" class="status" role="status" data-testid="chat-status" data-state="idle">Asystent gotowy</p>
-    <div class="account">
-      <span class="sr-only" id="current-user" data-testid="current-user">Niezalogowany</span>
-      <label>
-        <span class="sr-only">Użytkownik</span>
-        <select id="user" data-testid="user-switch">
-          <option value="" disabled selected hidden>Wybierz użytkownika</option>
-        </select>
-      </label>
+    <div class="account" id="account" hidden>
+      <button type="button" class="btn ghost needs-idle" id="switch" aria-controls="login">
+        <span id="current-user" data-testid="current-user"></span> · <span id="switch-label">Zmień konto</span>
+      </button>
       <strong id="balance" data-testid="balance"></strong>
+      <button type="button" class="btn ghost needs-idle" id="logout">Wyloguj</button>
     </div>
   </header>
 
@@ -47,6 +44,18 @@
     <div class="room">
       <!-- Regał z książkami w tle: grzbiety rysuje app.js (deterministycznie). -->
       <svg id="bookcase" class="bookcase" viewBox="0 0 960 420" preserveAspectRatio="xMidYMax meet" aria-hidden="true"></svg>
+
+      <div id="login-view" class="view">
+        <form id="login" method="post" class="sheet" aria-labelledby="login-title">
+          <h2 id="login-title">Zaloguj się do Vellum</h2>
+          <div class="fields">
+            <label class="wide">Login <input id="username" name="user_id" type="text" autocomplete="username" autocapitalize="none" required></label>
+            <label class="wide">Hasło <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+            <button type="submit" class="btn primary wide needs-idle" disabled>Zaloguj się</button>
+          </div>
+          <p role="alert" id="login-error"></p>
+        </form>
+      </div>
 
       <section id="panel-chat" class="view chat" role="tabpanel" aria-labelledby="tab-chat" tabindex="0">
         <div id="welcome" class="greeting">

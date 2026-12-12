@@ -18,8 +18,8 @@ async function http(method, path, body) {
 }
 
 const real = {
-  users: () => http('GET', '/api/users'),
-  login: (userId) => http('POST', '/api/login', { user_id: userId }),
+  logout: () => http('POST', '/api/logout'),
+  login: (userId, password) => http('POST', '/api/login', { user_id: userId, password }),
   me: () => http('GET', '/api/me'),
   chat: (message) => http('POST', '/api/chat', { message }),
   confirmAction: (id) => http('POST', `/api/actions/${encodeURIComponent(id)}/confirm`),
@@ -28,6 +28,7 @@ const real = {
   receiveEmail: (email) => http('POST', '/api/emails', email),
   invoices: () => http('GET', '/api/invoices'),
   outbox: () => http('GET', '/api/outbox'),
+  revealOutbox: (id, password) => http('POST', `/api/outbox/${encodeURIComponent(id)}/reveal`, { password }),
   vault: () => http('GET', '/api/vault'),
   contacts: () => http('GET', '/api/contacts'),
 };

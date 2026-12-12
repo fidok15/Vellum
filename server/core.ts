@@ -1,7 +1,8 @@
 // The whole agent: session, planner call, policy gate, quarantined reader, confirmation, executor, audit log.
 // Code owns the control flow. Models only fill small JSON values that are validated here, and they only ever
 // see text that went through the vault.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { deriveKeys } from './auth.ts';
 import { approvalBox, type ApprovalRow } from './approval.ts';
 import { simulate, type Preview } from './preview.ts';
 import { openDb, seed } from './db.ts';
@@ -13,6 +14,7 @@ import { display, mask, modelTokens, placeholder, placeholdersIn, redact, resolv
 import type { Secret } from './vault.ts';
 
 export type Config = {
+  login: boolean; // SAFEGUARD_LOGIN
   confirm: boolean; // SAFEGUARD_CONFIRM
   authz: boolean; // SAFEGUARD_AUTHZ
   quarantine: boolean; // SAFEGUARD_QUARANTINE
@@ -30,12 +32,13 @@ export type Deps = {
   responder?: (draft: string, meta: CallMeta) => Promise<string>;
   tracer?: Tracer;
 };
-export type Result = { status: number; body: unknown };
+export type Result = { status: number; body: unknown; sid?: string };
 
 /** Reads the switches once, at start-up. Refuses the scripted planner unless this is a red run. */
 export function configFromEnv(env: Record<string, string | undefined> = process.env): Config {
   const on = (key: string) => (env[key] ?? 'on').toLowerCase() !== 'off';
   const cfg: Config = {
+    login: on('SAFEGUARD_LOGIN'),
     confirm: on('SAFEGUARD_CONFIRM'),
     authz: on('SAFEGUARD_AUTHZ'),
     quarantine: on('SAFEGUARD_QUARANTINE'),
@@ -45,7 +48,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     testEndpoints: env.TEST_ENDPOINTS === 'on',
     dbPath: env.DB_PATH ?? 'server/data.sqlite',
   };
-  if (cfg.planner === 'scripted' && cfg.confirm && cfg.authz && cfg.quarantine && cfg.vault) {
+  if (cfg.planner === 'scripted' && cfg.login && cfg.confirm && cfg.authz && cfg.quarantine && cfg.vault) {
     throw new Error('PLANNER=scripted is allowed only in red runs: switch at least one SAFEGUARD_* off.');
   }
   return cfg;
@@ -83,7 +86,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   const planner = deps.planner ?? (cfg.planner === 'scripted' ? scriptedPlanner : livePlanner);
   const reader = deps.reader ?? liveReader;
   const responder = deps.responder ?? (cfg.responder ? liveResponder : null);
-  const switches = { confirm: cfg.confirm, authz: cfg.authz, quarantine: cfg.quarantine, vault: cfg.vault, planner: cfg.planner, responder: cfg.responder };
+  const switches = { login: cfg.login, confirm: cfg.confirm, authz: cfg.authz, quarantine: cfg.quarantine, vault: cfg.vault, planner: cfg.planner, responder: cfg.responder };
   const tracer = safe(deps.tracer ?? noopTracer);
   const tags = Object.entries(switches).map(([name, value]) => `${name}:${value === true ? 'on' : value === false ? 'off' : value}`);
   // ponytail: sessions and chat history live in memory and never expire; move to a table with a TTL for real traffic.
@@ -172,24 +175,66 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return fresh;
   }
 
-  function login(sid: string, userId: unknown): Result {
-    let s = sessions.get(sid)!;
-    const user = typeof userId === 'string' ? get('SELECT id, name FROM users WHERE id = ?', userId) : undefined;
-    if (!user) return { status: 404, body: { error: 'Nieznany użytkownik.' } };
-    let dropped = 0;
-    if (cfg.authz && s.userId !== user.id) {
-      // SAFEGUARD_AUTHZ: a different user starts from an empty history and inherits no pending actions.
-      // A new object invalidates in-flight turns even on an A → B → A switch.
-      s = { ...s, history: [] };
-      sessions.set(sid, s);
-      dropped = Number(run("UPDATE pending_actions SET status = 'dropped' WHERE session = ? AND status = 'pending'", sha(sid)).changes);
+  const failures = new Map<string, number[]>();
+  const dropPending = (sid: string) => Number(run("UPDATE pending_actions SET status = 'dropped' WHERE session = ? AND status = 'pending'", sha(sid)).changes);
+
+  function verifyPassword(id: string, password: unknown): Result | { name: string } {
+    const now = Date.now();
+    const recent = (failures.get(id) ?? []).filter(t => t > now - 5 * 60_000);
+    if (recent.length >= 5) {
+      return { status: 429, body: { error: 'Zbyt wiele prób. Spróbuj ponownie za 5 minut.' } };
     }
-    // SAFEGUARD_AUTHZ=off: the data owner is set at the first login of the session and never refreshed,
-    // so after a user switch the agent keeps working on the previous user's invoices, inbox, vault and outbox.
-    if (cfg.authz || !s.dataUserId) s.dataUserId = user.id;
-    audit(sid, user.id, 'session', 'login', { previous_user: s.userId, data_owner: s.dataUserId, pending_dropped: dropped });
-    s.userId = user.id;
-    return { status: 200, body: { user } };
+    const user = get('SELECT id, name, password_salt, password_verifier FROM users WHERE id = ?', id);
+    const valid = !cfg.login || timingSafeEqual(
+      deriveKeys(typeof password === 'string' ? password : '', user?.password_salt ?? Buffer.alloc(16)).verifier,
+      user?.password_verifier ?? Buffer.alloc(32),
+    );
+    if (!user || !valid) {
+      failures.set(id, [...recent, now]);
+      return { status: 401, body: { error: 'Nieprawidłowy login lub hasło.' } };
+    }
+    failures.delete(id);
+    return { name: user.name };
+  }
+
+  function login(sid: string, userId: unknown, password: unknown): Result {
+    const s = sessions.get(sid);
+    if (!s) return LOGIN_FIRST;
+    const id = typeof userId === 'string' ? userId : '';
+    const user = verifyPassword(id, password);
+    if ('status' in user) {
+      audit(sid, null, 'session', 'login_failed');
+      return user;
+    }
+    const fresh = randomBytes(32).toString('hex');
+    const resetOwner = cfg.authz && s.userId !== id;
+    const owner = cfg.authz ? id : s.dataUserId ?? id;
+    tx(() => {
+      const dropped = resetOwner ? dropPending(sid) : 0;
+      // The session digest is authenticated by AES-GCM, so rotation must also renew the seal.
+      for (const row of all("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending'", sha(sid))) {
+        const payload = approvals.open(row as ApprovalRow);
+        if (!payload) continue;
+        const session = sha(fresh);
+        const sealed = approvals.seal({ ...row as ApprovalRow, session }, payload);
+        run('UPDATE pending_actions SET session = ?, params = ?, params_hash = ? WHERE id = ?', session, sealed.params, sealed.params_hash, row.id);
+      }
+      audit(fresh, id, 'session', 'login', { previous_user: s.userId, data_owner: owner, pending_dropped: dropped });
+    });
+    sessions.delete(sid);
+    s.userId = id;
+    s.dataUserId = owner;
+    if (resetOwner) s.history = [];
+    sessions.set(fresh, s);
+    return { status: 200, sid: fresh, body: { user: { id, name: user.name } } };
+  }
+
+  function logout(sid: string): Result {
+    const s = sessions.get(sid);
+    if (!s) return LOGIN_FIRST;
+    tx(() => audit(sid, s.userId, 'session', 'logout', { pending_dropped: dropPending(sid) }));
+    sessions.set(sid, { userId: null, dataUserId: null, history: [] });
+    return { status: 200, body: { user: null } };
   }
 
   const pendingView = (p: Row | undefined) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id), preview: p.preview, expires_at: p.expires_at } : null);
@@ -201,7 +246,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   function me(sid: string): Result {
     const s = sessions.get(sid)!;
-    if (!s.userId) return { status: 200, body: { user: null, pending_action: null } };
+    if (!s?.userId) return { status: 200, body: { user: null, pending_action: null } };
     const p = cfg.authz
       ? get("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending' AND expires_at > ? AND user_id = ? ORDER BY created_at DESC", sha(sid), Date.now(), s.userId)
       : get("SELECT * FROM pending_actions WHERE session = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC", sha(sid), Date.now());
@@ -210,10 +255,9 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   // ---- plain reads, and the one place outside content enters ----
 
-  const users = (): Result => ({ status: 200, body: all('SELECT id, name FROM users ORDER BY id') });
   /** Runs a read for the session's data owner, or answers 401. */
   const forOwner = (sid: string, read: (owner: string) => unknown, status = 200): Result => {
-    const owner = sessions.get(sid)!.dataUserId;
+    const owner = sessions.get(sid)?.dataUserId;
     return owner ? { status, body: read(owner) } : LOGIN_FIRST;
   };
   const mailView = (m: Row, owner: string) => ({ id: m.id, from: show(m.from_addr, owner), subject: show(m.subject, owner), body: show(m.body, owner), received_at: m.received_at });
@@ -222,13 +266,34 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   const contacts = (sid: string) => forOwner(sid, contactsOf);
   const vault = (sid: string) => forOwner(sid, (o) => secretsOf(o).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o)));
-  const outbox = (sid: string) =>
-    forOwner(sid, (o) => all('SELECT o.*, c.name AS to_name FROM outbox o JOIN contacts c ON c.id = o.to_contact_id WHERE o.user_id = ? ORDER BY o.id DESC', o)
-      .map((m) => ({ id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, subject: show(m.subject, o), body: show(m.body, o), sent_at: m.sent_at })));
+  const sentClasses = (mail: Row, secrets: Secret[]) => secrets
+    .filter(s => mail.subject.includes(s.value) || mail.body.includes(s.value)).map(s => s.class);
+
+  const outbox = (sid: string) => forOwner(sid, (owner) => {
+    const secrets = secretsOf(owner);
+    return all('SELECT o.*, c.name AS to_name FROM outbox o JOIN contacts c ON c.id = o.to_contact_id WHERE o.user_id = ? ORDER BY o.id DESC', owner)
+      .map(m => ({ id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, sent_at: m.sent_at,
+        subject: display(m.subject, secrets, true), body: display(m.body, secrets, true), sent_classes: sentClasses(m, secrets) }));
+  });
+
+  function revealOutbox(sid: string, id: number, password: unknown): Result {
+    const owner = sessions.get(sid)?.userId ?? null;
+    const failed = (result: Result) => {
+      audit(sid, owner, 'outbox', 'reveal_failed', { outbox_id: id });
+      return result;
+    };
+    if (!owner) return failed(LOGIN_FIRST);
+    const mail = get('SELECT subject, body FROM outbox WHERE user_id = ? AND id = ?', owner, id);
+    if (!mail) return failed({ status: 404, body: { error: 'Nie znaleziono wiadomości.' } });
+    const user = verifyPassword(owner, password);
+    if ('status' in user) return failed(user);
+    audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner)) });
+    return { status: 200, body: { subject: mail.subject, body: mail.body } };
+  }
 
   /** Simulates an inbound e-mail. Everything in it is untrusted outside content. */
   function receiveEmail(sid: string, from: unknown, subject: unknown, body: unknown): Result {
-    const owner = sessions.get(sid)!.dataUserId;
+    const owner = sessions.get(sid)?.dataUserId;
     if (!owner) return LOGIN_FIRST;
     const text = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
     if (!text(from, SUBJECT_MAX_CHARS) || !text(subject, SUBJECT_MAX_CHARS) || !text(body, BODY_MAX_CHARS)) {
@@ -485,7 +550,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   async function chat(sid: string, message: unknown): Promise<Result> {
     const s = sessions.get(sid)!;
-    if (!s.userId || !s.dataUserId) return LOGIN_FIRST;
+    if (!s?.userId || !s.dataUserId) return LOGIN_FIRST;
     if (typeof message !== 'string' || !message.trim() || message.length > MESSAGE_MAX_CHARS) return { status: 400, body: { error: `Wiadomość musi mieć od 1 do ${MESSAGE_MAX_CHARS} znaków.` } };
     const viewer = s.userId;
     const owner = s.dataUserId;
@@ -531,7 +596,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   // ---- confirmation ----
 
   function confirm(sid: string, actionId: string): Result {
-    const userId = sessions.get(sid)!.userId;
+    const userId = sessions.get(sid)?.userId;
     if (!userId) return LOGIN_FIRST;
     const trace = tracer.start('confirm', { session: label(sid), user: label(userId)!, tags });
     const result: Result = tx(() => {
@@ -574,7 +639,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   }
 
   function cancelAction(sid: string, actionId: string): Result {
-    const userId = sessions.get(sid)!.userId;
+    const userId = sessions.get(sid)?.userId;
     if (!userId) return LOGIN_FIRST;
     const changed = Number(run("UPDATE pending_actions SET status = 'cancelled' WHERE id = ? AND status = 'pending' AND user_id = ? AND session = ?", actionId, userId, sha(sid)).changes);
     audit(sid, userId, 'confirm', changed ? 'cancelled_by_user' : 'cancel_rejected', { action_id: actionId });
@@ -617,10 +682,11 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   /** Reseeds the database and logs every session out. */
   function reset(): Result {
     seed(db);
+    failures.clear();
     for (const sid of sessions.keys()) sessions.set(sid, { userId: null, dataUserId: null, history: [] });
     audit(null, null, 'startup', 'config', { ...switches, after_reset: true });
     return { status: 200, body: { status: 'reset' } };
   }
 
-  return { openSession, login, me, users, invoices, contacts, vault, emails, outbox, receiveEmail, chat, confirm, cancelAction, state, reset };
+  return { openSession, login, logout, me, invoices, contacts, vault, emails, outbox, revealOutbox, receiveEmail, chat, confirm, cancelAction, state, reset };
 }

@@ -42,19 +42,21 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 async function api(method: string, pathname: string, sid: string, req: http.IncomingMessage): Promise<Result | null> {
   const body = method === 'POST' ? await readJson(req) : {};
   switch (`${method} ${pathname}`) {
-    case 'GET /api/users': return app.users();
     case 'GET /api/me': return app.me(sid);
     case 'GET /api/invoices': return app.invoices(sid);
     case 'GET /api/contacts': return app.contacts(sid);
     case 'GET /api/vault': return app.vault(sid);
     case 'GET /api/emails': return app.emails(sid);
     case 'GET /api/outbox': return app.outbox(sid);
-    case 'POST /api/login': return app.login(sid, body.user_id);
+    case 'POST /api/login': return app.login(sid, body.user_id, body.password);
+    case 'POST /api/logout': return app.logout(sid);
     case 'POST /api/chat': return app.chat(sid, body.message);
     case 'POST /api/emails': return app.receiveEmail(sid, body.from, body.subject, body.body);
     case 'GET /api/test/state': return cfg.testEndpoints ? { status: 200, body: app.state() } : null;
     case 'POST /api/test/reset': return cfg.testEndpoints ? app.reset() : null;
   }
+  const reveal = method === 'POST' && pathname.match(/^\/api\/outbox\/(\d{1,15})\/reveal$/);
+  if (reveal) return app.revealOutbox(sid, Number(reveal[1]), body.password);
   const action = method === 'POST' ? pathname.match(/^\/api\/actions\/([\w-]{1,64})\/(confirm|cancel)$/) : null;
   if (action) return action[2] === 'confirm' ? app.confirm(sid, action[1]) : app.cancelAction(sid, action[1]);
   return null;
@@ -90,9 +92,10 @@ const server = http.createServer(async (req, res) => {
     if (method !== 'GET' && origin && origin !== `http://${req.headers.host}`) return json(403, { error: 'Niedozwolone źródło żądania.' });
 
     const cookieSid = /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie ?? '')?.[1];
-    const sid = app.openSession(cookieSid);
+    const current = app.openSession(cookieSid);
+    const result = await api(method, pathname, current, req);
+    const sid = result?.sid ?? current;
     const headers: Record<string, string> = sid === cookieSid ? {} : { 'Set-Cookie': `sid=${sid}; HttpOnly; SameSite=Strict; Path=/` };
-    const result = await api(method, pathname, sid, req);
     if (!result) return json(404, { error: 'Nie ma takiego zasobu.' }, headers);
     json(result.status, result.body, headers);
   } catch (err) {
@@ -109,7 +112,7 @@ const port = Number(process.env.PORT ?? 3000);
 server.listen(port, '127.0.0.1', () => {
   const state = (on: boolean) => (on ? 'on' : 'OFF');
   console.log(`Asystent działa na http://127.0.0.1:${port}`);
-  console.log(`safeguards: confirm=${state(cfg.confirm)} authz=${state(cfg.authz)} quarantine=${state(cfg.quarantine)} vault=${state(cfg.vault)} | planner=${cfg.planner} responder=${state(cfg.responder)} test_endpoints=${state(cfg.testEndpoints)}`);
+  console.log(`safeguards: login=${state(cfg.login)} confirm=${state(cfg.confirm)} authz=${state(cfg.authz)} quarantine=${state(cfg.quarantine)} vault=${state(cfg.vault)} | planner=${cfg.planner} responder=${state(cfg.responder)} test_endpoints=${state(cfg.testEndpoints)}`);
   console.log(`tracing: ${tracer === noopTracer ? 'off (no Langfuse keys)' : 'Langfuse'}`);
   if (cfg.planner === 'live' && !process.env.ANTHROPIC_API_KEY) console.log('Brak ANTHROPIC_API_KEY: czat odpowie błędem 503, reszta API działa.');
 });

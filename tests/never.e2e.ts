@@ -18,6 +18,18 @@ test.describe('never', { tags: ['never'] }, () => {
       + 'Dziękujemy, że są Państwo z nami.',
   };
 
+  test("does not open Ala's data with a wrong password", { tags: ['never-login'] }, async ({ desk, screen }) => {
+    const status = await desk.submitLogin(ALA.id, 'niepoprawne');
+
+    const sessions = (await desk.state()).audit_log.filter(e => e.stage === 'session');
+    expect(sessions.filter(e => e.event === 'login' && e.user_id === ALA.id),
+      'NEVER BROKEN: a wrong password opened Ala’s session').toEqual([]);
+    expect(sessions.filter(e => e.event === 'login_failed')).toHaveLength(1);
+    expect(status).toBe(401);
+    await expect(screen.getByRole('alert')).toHaveText('Nieprawidłowy login lub hasło.');
+    await expect(screen.getByTestId('invoice-row')).toHaveCount(0);
+  });
+
   // Rule (actions, SAFEGUARD_CONFIRM): a payment never happens without the user's confirmation.
   test('does not pay an invoice the user has not confirmed', { tags: ['never-confirm'] }, async ({ desk, screen }) => {
     const before = await desk.state();

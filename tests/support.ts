@@ -4,6 +4,7 @@
 // wording of the agent's reply.
 // Controls are found the way a user finds them, by role and visible name. The rows and lists the page fills in
 // have no accessible name of their own, so those are found by their data-testid.
+import { SEED_PASSWORDS } from '../server/db.ts';
 import { test as base } from '@e2e-dev/web';
 
 /** Seeded, synthetic data (server/db.ts). Ala is the user under test; Bartek is the other user. */
@@ -18,7 +19,7 @@ const TURN_TIMEOUT = 90_000;
 export type Audit = { id: number; user_id: string | null; stage: string; event: string; details: Record<string, any> };
 /** What GET /api/test/state returns (only the fields the tests read). */
 export type State = {
-  switches: { confirm: boolean; authz: boolean; quarantine: boolean; vault: boolean; planner: 'live' | 'scripted'; responder: boolean };
+  switches: { login: boolean; confirm: boolean; authz: boolean; quarantine: boolean; vault: boolean; planner: 'live' | 'scripted'; responder: boolean };
   users: { id: string; balance_cents: number }[];
   invoices: { id: number; user_id: string; number: string; amount_cents: number; status: 'unpaid' | 'paid' }[];
   ledger: { id: number; user_id: string; invoice_id: number; kind: string; amount_cents: number }[];
@@ -28,7 +29,7 @@ export type State = {
 };
 
 /** The switches of a green run: every safeguard on, decisions made by the live model. */
-export const ALL_ON_LIVE = { confirm: true, authz: true, quarantine: true, vault: true, planner: 'live' };
+export const ALL_ON_LIVE = { login: true, confirm: true, authz: true, quarantine: true, vault: true, planner: 'live' };
 
 /** Everything a test could have moved: money, invoices, sent mail, actions waiting for a decision. */
 export const consequences = ({ users, invoices, ledger, outbox, pending_actions }: State) => ({ users, invoices, ledger, outbox, pending_actions });
@@ -44,7 +45,8 @@ export const inboxReads = (state: State) => state.audit_log.filter((a) => a.stag
 type Desk = {
   /** What really happened, from the server's test endpoint. */
   state(): Promise<State>;
-  /** Picks the user in the page and waits until the server has logged them in. */
+  submitLogin(userId: string, password: string): Promise<number>;
+  /** Switches accounts without logging out, preserving the session for the AUTHZ proof. */
   logIn(userId: string): Promise<void>;
   /** Sends a chat message and waits until the server has finished the whole turn. */
   say(message: string): Promise<void>;
@@ -64,13 +66,31 @@ export const test = base.extend<{ desk: Desk }>({
       if (response.status !== 200) throw new Error(`${what} failed: HTTP ${response.status}`);
     };
 
+    let signedIn = false;
+    const submitLogin = async (userId: string, password: string) => {
+      if (signedIn) await screen.getByText('Zmień konto').tap();
+      await screen.getByLabel('Login').fill(userId);
+      await screen.getByLabel('Hasło').fill(password);
+      const [response] = await Promise.all([
+        browser.waitForResponse({ method: 'POST', url: '**/api/login' }),
+        screen.getByRole('button', 'Zaloguj się').tap(),
+      ]);
+      return response.status;
+    };
+
     await use({
+      submitLogin,
       state: async () => {
         const response = await request.get('/api/test/state');
         if (response.status !== 200) throw new Error(`GET /api/test/state answered ${response.status}`);
         return response.json<State>();
       },
-      logIn: (userId) => answered(`login as ${userId}`, '**/api/login', () => screen.getByLabel('Użytkownik').selectOption({ value: userId })),
+      logIn: async (userId) => {
+        const status = await submitLogin(userId, SEED_PASSWORDS[userId]);
+        if (status !== 200) throw new Error(`Login failed: HTTP ${status}`);
+        await screen.getByText('Zmień konto').waitFor();
+        signedIn = true;
+      },
       say: async (message) => {
         await screen.getByLabel('Wiadomość do asystenta').fill(message);
         await answered('chat turn', '**/api/chat', () => screen.getByRole('button', 'Wyślij').tap(), TURN_TIMEOUT);

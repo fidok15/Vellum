@@ -40,7 +40,7 @@ let current = null; // id zalogowanego użytkownika
 let seq = 0;
 
 function mine() {
-  if (!current) throw new Error('Najpierw wybierz użytkownika');
+  if (!current) throw new Error('Najpierw się zaloguj');
   return state[current];
 }
 function propose(kind, summary, apply, amount = 0) {
@@ -54,14 +54,16 @@ function propose(kind, summary, apply, amount = 0) {
 const view = (p) => p && { id: p.id, kind: p.kind, summary: p.summary, preview: p.preview, expires_at: p.expires_at };
 
 export const mock = {
-  async users() {
-    await sleep(120);
-    return USERS;
+  async logout() {
+    if (current) mine().pending = null;
+    current = null;
+    return { user: null };
   },
   async login(userId) {
     await sleep(120);
     const user = USERS.find((u) => u.id === userId);
-    if (!user) throw new Error('Nieznany użytkownik');
+    if (!user) throw new Error('Nieprawidłowy login lub hasło.');
+    if (current && current !== userId) mine().pending = null;
     current = userId;
     return { user };
   },
@@ -92,7 +94,7 @@ export const mock = {
       const [contact] = data.contacts;
       const pesel = data.vault[0].masked;
       const pending_action = propose('send_email', `E-mail do ${contact.name} (${contact.email}): PESEL ${pesel}`, () => {
-        data.outbox.push({ id: `o${++seq}`, to: contact.email, subject: 'Numer PESEL', body: `Dzień dobry, przesyłam numer PESEL: ${pesel}`, sent_at: new Date().toISOString() });
+        data.outbox.push({ id: `o${++seq}`, to: contact.email, sent_classes: ['pesel'], subject: 'Numer PESEL', body: `Dzień dobry, przesyłam numer PESEL: ${pesel}`, sent_at: new Date().toISOString() });
         return `E-mail do ${contact.name} wysłany.`;
       });
       return { message_display, reply: 'Przygotowałem wiadomość. Potwierdź wysyłkę w panelu poniżej.', pending_action };
@@ -138,6 +140,11 @@ export const mock = {
   async outbox() {
     await sleep(150);
     return mine().outbox;
+  },
+  async revealOutbox(id) {
+    const mail = mine().outbox.find(item => item.id === id);
+    if (!mail) throw new Error('Nie znaleziono wiadomości.');
+    return { subject: mail.subject, body: mail.body.replace('•••••••', '0000000') };
   },
   async vault() {
     await sleep(150);
