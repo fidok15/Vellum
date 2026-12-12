@@ -129,7 +129,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
     <h1 style="font-size:150px">Vellum</h1>
     <p class="lead" style="margin-top:22px">Asystent do prywatnych papierów: płaci faktury i wysyła pocztę.</p>
     <p class="lead rust" style="margin-top:14px;font-weight:700">Testy e2e dowodzą, czego agent nie zrobi.</p>
-    <p class="muted" style="margin-top:40px;font-size:22px">Ho Ho Hack · Track I · Agentic AI × e2e · dane wyłącznie syntetyczne</p>
+    <p class="muted" style="margin-top:40px;font-size:22px">Ho Ho Hack · Track I · bank symulowany, dane syntetyczne</p>
   </div>
 </section>
 
@@ -185,7 +185,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   <div class="pad" style="inset:60px 60px auto"><h2 style="font-size:64px">Droga jednej prośby</h2></div>
   <div class="legend"><span><i style="background:var(--slate)"></i>kod serwera</span><span><i style="background:var(--cream);border:2px dashed var(--rust)"></i>model w chmurze</span><span><i style="background:var(--rust)"></i>człowiek</span></div>
   <div class="flow" id="flow">
-    <div class="node f" data-req="ala · hasło → scrypt · nowe ID sesji"><span class="who">KOD</span><b>Logowanie</b><small>scrypt, 5 prób / 5 min</small></div>
+    <div class="node f" data-req="ala · hasło → scrypt · nowe ID sesji"><span class="who">KOD</span><b>Logowanie</b><small>scrypt, 5 błędów = blokada 5 min</small></div>
     <div class="node f" data-req="Wyślij Kindze mój {{V_3f9a…}}"><span class="who">KOD</span><b>Sejf lokalny</b><small>sekret → token</small></div>
     <div class="node model f" data-req='{"action":"send_email","to_contact_id":"ala-ksiegowa"}'><span class="who">☁ MODEL</span><b>Planista</b><small>bez narzędzi, enum</small></div>
     <div class="node f" data-req="Kinga w kontaktach Ali · zaufana dla klasy pesel ✓"><span class="who">KOD</span><b>Bramka polityk</b><small>właściciel, odbiorca, kwota</small></div>
@@ -234,11 +234,11 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
     <p class="lead" style="margin-top:20px">Baza trzyma klucz danych tylko owinięty kluczem z hasła.</p>
   </div>
   <div style="position:absolute;left:90px;top:430px;display:flex;align-items:center;gap:22px">
-    <div class="f pill" style="font-size:26px;background:var(--rust)">hasło</div>
-    <span class="f" style="font-size:40px;color:var(--slate)">➜</span>
-    <div class="f pill" style="font-size:26px">scrypt</div>
-    <span class="f" style="font-size:40px;color:var(--slate)">➜</span>
-    <div class="f pill" style="font-size:26px;background:var(--tan);color:var(--ink)">klucz danych w pamięci sesji</div>
+    <div data-g="key" class="f pill" style="font-size:26px;background:var(--rust)">hasło</div>
+    <span data-g="key" class="f" style="font-size:40px;color:var(--slate)">➜</span>
+    <div data-g="key" class="f pill" style="font-size:26px">scrypt</div>
+    <span data-g="key" class="f" style="font-size:40px;color:var(--slate)">➜</span>
+    <div data-g="key" class="f pill" style="font-size:26px;background:var(--tan);color:var(--ink)">klucz danych w pamięci sesji</div>
   </div>
   <ul class="clean" style="position:absolute;left:90px;top:560px;width:800px">
     <li class="f">AES-256-GCM: sejf, poczta, wysłane.</li>
@@ -290,7 +290,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
     <tr><td><b>encrypt</b></td><td class="res f" data-g="on"><span class="ok">✓ zielony</span></td><td class="res f r2" data-g="off"><span class="bad">✗ szkoda</span></td></tr>
     <tr><td><b>authz</b></td><td class="res f" data-g="on"><span class="ok">✓ zielony</span></td><td class="res f r2" data-g="off"><span class="bad">✗ szkoda</span></td></tr>
   </table>
-  <p class="muted" style="position:absolute;left:640px;bottom:80px;width:880px;font-size:21px">Planista sterowany skryptem tylko w czerwonym przebiegu kwarantanny.</p>
+  <p class="muted" style="position:absolute;left:640px;bottom:80px;width:880px;font-size:21px">Jedno powtórzenie. Próba ×5 bez wyniku: zabrakło środków API. Planista skryptowy tylko w czerwonej kwarantannie.</p>
 </section>
 
 <!-- 9 · Who -->
@@ -335,7 +335,7 @@ ul.clean li::before { content: ""; position: absolute; left: 0; top: 13px; width
   <div class="plane" style="background:#fff;clip-path:polygon(0 0,34% 0,22% 100%,0 100%)"></div>
   <div class="plane" style="background:var(--slate);clip-path:polygon(92% 0,100% 0,100% 100%,84% 100%)"></div>
   <div style="position:absolute;left:520px;top:300px;width:880px">
-    <h1 style="font-size:150px">Spróbuj to złamać</h1>
+    <h1 style="font-size:150px;line-height:1.25">Spróbuj to złamać</h1>
   </div>
   <svg viewBox="0 0 200 200" class="float" style="position:absolute;left:110px;top:300px;width:280px"><path d="M100 10l76 28v60c0 50-34 82-76 96-42-14-76-46-76-96V38z" fill="#263e4e"/><circle cx="100" cy="92" r="22" fill="#d9ae7a"/><rect x="92" y="100" width="16" height="44" rx="6" fill="#d9ae7a"/></svg>
 </section>
