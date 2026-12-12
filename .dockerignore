@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!server
+!web
+server/*.test.ts
+*.sqlite
+*.sqlite-*
