@@ -14,6 +14,8 @@ const KEY_RE = /\b(?:sk|pk|api|key|token|fakebank)[-_][A-Za-z0-9_-]{16,}/gi;
 export const placeholder = (cls: string) => `{{${cls.toUpperCase()}}}`;
 export const placeholdersIn = (text: string) => [...new Set(text.match(PLACEHOLDER_RE) ?? [])];
 export const mask = (value: string) => `•••• ${value.slice(-4)}`;
+/** Outside text can never hold a placeholder or a model token: every "{{" gets a space, so nothing fills or decodes it. */
+export const inert = (text: string) => text.replace(/\{(?=\{)/g, '{ ');
 
 export function withPeselChecksum(first10: string): string {
   const sum = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3].reduce((acc, weight, i) => acc + weight * Number(first10[i]), 0);

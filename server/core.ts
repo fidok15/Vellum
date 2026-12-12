@@ -11,7 +11,7 @@ import { BODY_MAX_CHARS, SUBJECT_MAX_CHARS, CATEGORIES, ModelError, URGENCIES, l
 import type { CallMeta, Context, IntentInput, Mail, Msg, Plan, PlannerInput } from './llm.ts';
 import { noopTracer, safe } from './tracing.ts';
 import type { Trace, Tracer } from './tracing.ts';
-import { display, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
+import { display, inert, mask, modelTokens, placeholder, placeholdersIn, redact, resolve } from './vault.ts';
 import type { Secret } from './vault.ts';
 
 export type Config = {
@@ -209,11 +209,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   }
 
   const failures = new Map<string, number[]>();
+  /** Zeroes every data key before the keyring forgets it, so no copy outlives the session in the heap. */
+  const lock = (keys: Keyring) => {
+    for (const k of keys.values()) k.fill(0);
+    keys.clear();
+  };
   const dropPending = (sid: string) => Number(run("UPDATE pending_actions SET status = 'dropped' WHERE session = ? AND status = 'pending'", sha(sid)).changes);
 
   function verifyPassword(id: string, password: unknown): Result | { name: string; dek: Buffer | null } {
     const now = Date.now();
-    const recent = (failures.get(id) ?? []).filter(t => t > now - 5 * 60_000);
+    const name = id.slice(0, 64); // an attacker-chosen login name is kept short in the failure map
+    const recent = (failures.get(name) ?? []).filter(t => t > now - 5 * 60_000);
     if (recent.length >= 5) {
       return { status: 429, body: { error: 'Zbyt wiele prób. Spróbuj ponownie za 5 minut.' } };
     }
@@ -222,14 +228,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const derived = deriveKeys(typeof password === 'string' ? password : '', user?.password_salt ?? Buffer.alloc(16));
     const valid = !cfg.login || timingSafeEqual(derived.verifier, user?.password_verifier ?? Buffer.alloc(32));
     if (!user || !valid) {
-      failures.set(id, [...recent, now]);
+      // ponytail: O(n) sweep per failure; synchronous scrypt caps failures at about 10 per second, so n stays near 3000.
+      for (const [k, times] of failures) if (times.at(-1)! <= now - 5 * 60_000) failures.delete(k);
+      failures.set(name, [...recent, now]);
       return { status: 401, body: { error: 'Nieprawidłowy login lub hasło.' } };
     }
-    failures.delete(id);
+    failures.delete(name);
     let dek: Buffer | null = null;
     try {
       dek = unwrapDek(derived.kek, id, get('SELECT wrapped_dek FROM user_keys WHERE user_id = ?', id)?.wrapped_dek ?? '');
     } catch {} // only with SAFEGUARD_LOGIN off: a wrong password passes but does not open the encrypted rows
+    derived.kek.fill(0);
     return { name: user.name, dek };
   }
 
@@ -261,11 +270,14 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     sessions.delete(sid);
     // SAFEGUARD_AUTHZ: a user change starts a fresh session object, so the previous user's history and data key are gone.
     // Off: the object is carried over with the previous user's key, and the agent keeps working on that user's data.
-    if (resetOwner) s.keys.clear();
+    if (resetOwner) lock(s.keys);
     const next = resetOwner ? signedOut() : s;
     next.userId = id;
     next.dataUserId = owner;
-    if (dek) next.keys.set(id, dek);
+    if (dek) {
+      next.keys.get(id)?.fill(0); // a same-user login replaces the key it held
+      next.keys.set(id, dek);
+    }
     sessions.set(fresh, next);
     return { status: 200, sid: fresh, body: { user: { id, name: user.name } } };
   }
@@ -274,7 +286,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     const s = sessions.get(sid);
     if (!s) return LOGIN_FIRST;
     tx(() => audit(sid, s.userId, 'session', 'logout', { pending_dropped: dropPending(sid) }));
-    s.keys.clear();
+    lock(s.keys);
     sessions.set(sid, signedOut());
     return { status: 200, body: { user: null } };
   }
@@ -340,6 +352,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!row) return failed({ status: 404, body: { error: 'Nie znaleziono wiadomości.' } });
     const user = verifyPassword(owner, password);
     if ('status' in user) return failed(user);
+    user.dek?.fill(0); // the password check unwraps a fresh data key; the session's own key opens the row
     // SAFEGUARD_ENCRYPT: the stored message opens only with the data key this session unlocked at login.
     const mail = openOutbox(s.keys, row);
     audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner, s.keys)) });
@@ -377,8 +390,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // SAFEGUARD_ENCRYPT: mail is sealed under the owner's data key. Without it this throws Locked before anything is written.
     const box = boxOf(session.keys, owner);
     const id = Number(run('INSERT INTO emails (user_id, from_addr, subject, body, received_at) VALUES (?, ?, ?, ?, ?)', owner,
-      box.seal([owner, 'emails', 'from_addr'], from as string), box.seal([owner, 'emails', 'subject'], subject as string),
-      box.seal([owner, 'emails', 'body'], body as string), new Date().toISOString()).lastInsertRowid);
+      box.seal([owner, 'emails', 'from_addr'], inert(from as string)), box.seal([owner, 'emails', 'subject'], inert(subject as string)),
+      box.seal([owner, 'emails', 'body'], inert(body as string)), new Date().toISOString()).lastInsertRowid);
     audit(sid, session.userId, 'emails', 'received', { email_id: id, inbox_owner: owner });
     return { status: 201, body: mailView(get('SELECT * FROM emails WHERE id = ?', id)!, owner, session.keys) };
   }
@@ -767,6 +780,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return {
       switches,
       unlocked_users: cfg.encrypt ? [...keyring.keys()].sort() : null,
+      login_failure_names: failures.size,
       at_rest: {
         vault: rawClasses(all('SELECT value FROM vault').map((v) => v.value)),
         outbox: rawClasses(all('SELECT subject, body FROM outbox').flatMap((o) => [o.subject, o.body])),
@@ -798,7 +812,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     run('DELETE FROM chat_messages');
     failures.clear();
     for (const [sid, s] of sessions) {
-      s.keys.clear();
+      lock(s.keys);
       sessions.set(sid, signedOut());
     }
     audit(null, null, 'startup', 'config', { ...switches, after_reset: true });
