@@ -1899,3 +1899,15 @@ textarea {
     content: attr(data-short);
   }
 }
+
+/* Karta zgody unosi się nad biurkiem zamiast je rozciągać; widok dostaje zapas, żeby karta nie zasłaniała końca treści. */
+.pending {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  left: 0;
+}
+
+.stage[data-pending] .view {
+  padding-bottom: 47dvh;
+}
