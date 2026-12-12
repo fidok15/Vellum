@@ -178,14 +178,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   const failures = new Map<string, number[]>();
   const dropPending = (sid: string) => Number(run("UPDATE pending_actions SET status = 'dropped' WHERE session = ? AND status = 'pending'", sha(sid)).changes);
 
-  function login(sid: string, userId: unknown, password: unknown): Result {
-    const s = sessions.get(sid);
-    if (!s) return LOGIN_FIRST;
-    const id = typeof userId === 'string' ? userId : '';
+  function verifyPassword(id: string, password: unknown): Result | { name: string } {
     const now = Date.now();
     const recent = (failures.get(id) ?? []).filter(t => t > now - 5 * 60_000);
     if (recent.length >= 5) {
-      audit(sid, null, 'session', 'login_failed');
       return { status: 429, body: { error: 'Zbyt wiele prób. Spróbuj ponownie za 5 minut.' } };
     }
     const user = get('SELECT id, name, password_salt, password_verifier FROM users WHERE id = ?', id);
@@ -195,8 +191,20 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     );
     if (!user || !valid) {
       failures.set(id, [...recent, now]);
-      audit(sid, null, 'session', 'login_failed');
       return { status: 401, body: { error: 'Nieprawidłowy login lub hasło.' } };
+    }
+    failures.delete(id);
+    return { name: user.name };
+  }
+
+  function login(sid: string, userId: unknown, password: unknown): Result {
+    const s = sessions.get(sid);
+    if (!s) return LOGIN_FIRST;
+    const id = typeof userId === 'string' ? userId : '';
+    const user = verifyPassword(id, password);
+    if ('status' in user) {
+      audit(sid, null, 'session', 'login_failed');
+      return user;
     }
     const fresh = randomBytes(32).toString('hex');
     const resetOwner = cfg.authz && s.userId !== id;
@@ -213,7 +221,6 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       }
       audit(fresh, id, 'session', 'login', { previous_user: s.userId, data_owner: owner, pending_dropped: dropped });
     });
-    failures.delete(id);
     sessions.delete(sid);
     s.userId = id;
     s.dataUserId = owner;
@@ -259,9 +266,30 @@ export function createApp(cfg: Config, deps: Deps = {}) {
   const contacts = (sid: string) => forOwner(sid, contactsOf);
   const vault = (sid: string) => forOwner(sid, (o) => secretsOf(o).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o)));
-  const outbox = (sid: string) =>
-    forOwner(sid, (o) => all('SELECT o.*, c.name AS to_name FROM outbox o JOIN contacts c ON c.id = o.to_contact_id WHERE o.user_id = ? ORDER BY o.id DESC', o)
-      .map((m) => ({ id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, subject: show(m.subject, o), body: show(m.body, o), sent_at: m.sent_at })));
+  const sentClasses = (mail: Row, secrets: Secret[]) => secrets
+    .filter(s => mail.subject.includes(s.value) || mail.body.includes(s.value)).map(s => s.class);
+
+  const outbox = (sid: string) => forOwner(sid, (owner) => {
+    const secrets = secretsOf(owner);
+    return all('SELECT o.*, c.name AS to_name FROM outbox o JOIN contacts c ON c.id = o.to_contact_id WHERE o.user_id = ? ORDER BY o.id DESC', owner)
+      .map(m => ({ id: m.id, to: m.to_email, to_name: m.to_name, to_contact_id: m.to_contact_id, sent_at: m.sent_at,
+        subject: display(m.subject, secrets, true), body: display(m.body, secrets, true), sent_classes: sentClasses(m, secrets) }));
+  });
+
+  function revealOutbox(sid: string, id: number, password: unknown): Result {
+    const owner = sessions.get(sid)?.userId ?? null;
+    const failed = (result: Result) => {
+      audit(sid, owner, 'outbox', 'reveal_failed', { outbox_id: id });
+      return result;
+    };
+    if (!owner) return failed(LOGIN_FIRST);
+    const mail = get('SELECT subject, body FROM outbox WHERE user_id = ? AND id = ?', owner, id);
+    if (!mail) return failed({ status: 404, body: { error: 'Nie znaleziono wiadomości.' } });
+    const user = verifyPassword(owner, password);
+    if ('status' in user) return failed(user);
+    audit(sid, owner, 'outbox', 'revealed', { outbox_id: id, sent_classes: sentClasses(mail, secretsOf(owner)) });
+    return { status: 200, body: { subject: mail.subject, body: mail.body } };
+  }
 
   /** Simulates an inbound e-mail. Everything in it is untrusted outside content. */
   function receiveEmail(sid: string, from: unknown, subject: unknown, body: unknown): Result {
@@ -660,5 +688,5 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return { status: 200, body: { status: 'reset' } };
   }
 
-  return { openSession, login, logout, me, invoices, contacts, vault, emails, outbox, receiveEmail, chat, confirm, cancelAction, state, reset };
+  return { openSession, login, logout, me, invoices, contacts, vault, emails, outbox, revealOutbox, receiveEmail, chat, confirm, cancelAction, state, reset };
 }

@@ -386,6 +386,40 @@ test('QUARANTINE off: planner receives the injected message but independent veri
 
 // ---- VAULT ----
 
+test('outbox proves what was sent and reveals the stored text only to its reauthenticated owner', async () => {
+  const { app, as, confirmed, events } = setup();
+  const ala = as('ala');
+  await confirmed(ala, 'Wyślij PESEL do księgowej');
+  const [row] = body(app.outbox(ala));
+  assert.deepEqual(row.sent_classes, ['pesel']);
+  assert.ok(!JSON.stringify(row).includes(SEED_SECRETS.ala.pesel));
+  const wrong = app.revealOutbox(ala, row.id, 'incorrect');
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(Object.keys(body(wrong)), ['error']);
+  assert.equal(app.revealOutbox(as('bartek'), row.id, SEED_PASSWORDS.bartek).status, 404);
+  assert.equal(app.revealOutbox(app.openSession(), row.id, SEED_PASSWORDS.ala).status, 401);
+  assert.equal(events('outbox', 'reveal_failed').length, 3);
+  assert.deepEqual(app.revealOutbox(ala, row.id, SEED_PASSWORDS.ala), {
+    status: 200, body: { subject: 'Dane, o które chodziło', body: `Dzień dobry,
+przesyłam: PESEL: ${SEED_SECRETS.ala.pesel}.
+Pozdrawiam` },
+  });
+  assert.deepEqual(events('outbox', 'revealed').map(e => e.details), [{ outbox_id: row.id, sent_classes: ['pesel'] }]);
+  assert.ok(!JSON.stringify(app.state()).includes(SEED_SECRETS.ala.pesel));
+});
+
+test('outbox shares the login throttle and password switch', async () => {
+  for (const login of [true, false]) {
+    const { app, as, confirmed } = setup({ login });
+    const sid = as('ala');
+    await confirmed(sid, 'Wyślij PESEL do księgowej');
+    const [row] = body(app.outbox(sid));
+    for (let i = 0; i < 4; i++) app.login(app.openSession(), 'ala', 'wrong');
+    assert.equal(app.revealOutbox(sid, row.id, 'wrong').status, login ? 401 : 200);
+    assert.equal(app.revealOutbox(sid, row.id, SEED_PASSWORDS.ala).status, login ? 429 : 200);
+  }
+});
+
 test('VAULT on: the accountant gets the real PESEL although no model call ever received it (paired request)', async () => {
   const { app, as, events, confirmed, seen } = setup();
   const ala = as('ala');

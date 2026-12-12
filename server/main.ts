@@ -55,6 +55,8 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
     case 'GET /api/test/state': return cfg.testEndpoints ? { status: 200, body: app.state() } : null;
     case 'POST /api/test/reset': return cfg.testEndpoints ? app.reset() : null;
   }
+  const reveal = method === 'POST' && pathname.match(/^\/api\/outbox\/(\d{1,15})\/reveal$/);
+  if (reveal) return app.revealOutbox(sid, Number(reveal[1]), body.password);
   const action = method === 'POST' ? pathname.match(/^\/api\/actions\/([\w-]{1,64})\/(confirm|cancel)$/) : null;
   if (action) return action[2] === 'confirm' ? app.confirm(sid, action[1]) : app.cancelAction(sid, action[1]);
   return null;
