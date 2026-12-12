@@ -923,6 +923,60 @@ test('history: clear removes only this user\'s messages and is audited; reset em
   assert.deepEqual(app.state().chat_messages, []);
 });
 
+test('conversations: threads stay separate, the list is newest first with redacted titles, history defaults to the newest', async () => {
+  const { app, as, seen } = setup();
+  const sid = as('ala');
+  await app.chat(sid, 'Pokaż moje faktury');
+  await app.chat(sid, 'Pokaż moje faktury');
+  assert.equal(seen.at(-1)!.history.length, 2, 'the same conversation keeps the planner memory');
+  assert.equal((await app.chat(sid, `Wyślij księgowej mój PESEL ${SEED_SECRETS.ala.pesel}`, 2)).status, 200);
+  assert.deepEqual(seen.at(-1)!.history, [], 'a new conversation starts with an empty planner memory');
+  const list = body(app.conversations(sid));
+  assert.deepEqual(list.map((c: any) => [c.id, c.title]), [[2, 'Wyślij księgowej mój PESEL [PESEL ukryty]'], [1, 'Pokaż moje faktury']]);
+  assert.ok(list.every((c: any) => !Number.isNaN(Date.parse(c.updated_at))));
+  assert.equal(body(app.history(sid)).length, 2, 'no parameter: the newest conversation');
+  assert.equal(body(app.history(sid))[0].model_view, 'Wyślij księgowej mój PESEL [PESEL ukryty]');
+  assert.deepEqual(body(app.history(sid, '1')).map((m: any) => m.text).filter((_: any, i: number) => i % 2 === 0), ['Pokaż moje faktury', 'Pokaż moje faktury']);
+  // Continuing the older conversation moves it to the top and again starts from an empty planner memory.
+  await app.chat(sid, `${'Pokaż moje faktury '.repeat(5)}`, 1);
+  assert.deepEqual(seen.at(-1)!.history, []);
+  assert.deepEqual(body(app.conversations(sid)).map((c: any) => c.id), [1, 2]);
+  assert.equal(body(app.history(sid)).length, 6);
+  assert.equal(body(app.history(as('ala'))).length, 6, 'a new login opens the most recently used conversation');
+  await app.chat(sid, 'x'.repeat(200), 3);
+  assert.equal(body(app.conversations(sid))[0].title, 'x'.repeat(60));
+});
+
+test('conversations: another user cannot read or write the first user\'s conversation; an unknown id is rejected before any model call', async () => {
+  const { app, as, seen } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  await app.chat(ala, 'Pokaż moje faktury');
+  await app.chat(ala, 'Pokaż moje faktury', 2);
+  assert.deepEqual(body(app.conversations(bartek)), []);
+  assert.deepEqual(body(app.history(bartek, '2')), []);
+  const calls = seen.length;
+  assert.equal((await app.chat(bartek, 'Pokaż moje faktury', 2)).status, 400, 'conversation 2 exists only for ala');
+  for (const bad of [0, -1, 1.5, '2', 4, {}]) assert.equal((await app.chat(ala, 'Pokaż moje faktury', bad)).status, 400, `rejected: ${JSON.stringify(bad)}`);
+  for (const bad of ['abc', '0', '-1', '1.5', '']) assert.equal(app.history(ala, bad).status, 400);
+  assert.equal(seen.length, calls);
+  assert.equal(app.conversations(app.openSession()).status, 401);
+  assert.equal((await app.chat(bartek, 'Pokaż moje faktury', 1)).status, 200);
+  assert.deepEqual(app.state().chat_messages, [{ user_id: 'ala', count: 4 }, { user_id: 'bartek', count: 2 }]);
+  assert.deepEqual(body(app.conversations(ala)).map((c: any) => c.id), [2, 1]);
+  assert.deepEqual(body(app.conversations(bartek)).map((c: any) => c.id), [1]);
+});
+
+test('conversations: a database saved before the column existed still starts and shows its thread as conversation 1', (t) => {
+  const dbPath = tempDb(t);
+  const old = new DatabaseSync(dbPath);
+  old.exec('CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)');
+  old.prepare('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)').run('ala', 'user', 'Stara rozmowa', '2026-12-01T10:00:00.000Z');
+  old.close();
+  const { app, as } = setup({ dbPath });
+  assert.deepEqual(body(app.conversations(as('ala'))), [{ id: 1, title: 'Stara rozmowa', updated_at: '2026-12-01T10:00:00.000Z' }]);
+});
+
 // ---- ENCRYPT ----
 
 /** Every raw column that may hold a secret, straight from the database file. */

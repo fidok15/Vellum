@@ -67,6 +67,11 @@ export const mock = {
     await sleep(60);
     return mine().history.slice(-100);
   },
+  // The preview keeps one thread: the list shows it, and a new conversation continues it.
+  async conversations() {
+    const first = mine().history.find((m) => m.role === 'user');
+    return first ? [{ id: 1, title: first.text.slice(0, 60), updated_at: mine().history.at(-1).created_at }] : [];
+  },
   async clearHistory() {
     const removed = mine().history.length;
     mine().history = [];
