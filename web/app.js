@@ -25,6 +25,8 @@ let switching = false, busy = 0, pending = null, user = null, tab = 'chat', sess
 // What the page is doing right now, in plain words. Only steps the browser really knows about.
 let step = '';
 let lastDay = '';
+// The open conversation. null: the server picks the most recently used one, which heads the list.
+let conversation = null, conversations = [];
 const where = { pay_invoice: ['invoices', 'Zobacz w Faktury › Historia płatności'], send_email: ['inbox', 'Zobacz w Poczta › Wysłane'] };
 
 function dateText(value, formatter, prefix = '') {
@@ -43,6 +45,9 @@ function sync() {
     : pending ? 'Czeka na Twoją decyzję: Potwierdź albo Odrzuć.' : user ? 'Gotowe. Napisz, co załatwić.' : 'Zaloguj się, aby zacząć.';
   $('pending').hidden = pending === null;
   $('pending-summary').textContent = pending?.summary ?? '';
+  // Full payee account: sent by the server next to the summary, never part of the chat text or of any model input.
+  $('pending-payee').hidden = !pending?.payee_account;
+  $('pending-payee').textContent = pending?.payee_account ? `Rachunek odbiorcy: ${account(pending.payee_account)}` : '';
   const preview = pending?.preview;
   $('preview').hidden = !preview;
   if (preview) {
@@ -76,6 +81,7 @@ function sync() {
   $('balance').textContent = user ? money.format(user.balance) : '';
   $('welcome').hidden = $('messages').childElementCount > 0;
   $('thread-bar').hidden = !user || $('messages').childElementCount === 0;
+  $('conversations').hidden = !user || conversations.length === 0;
   document.querySelectorAll('.needs-idle').forEach((item) => { item.disabled = busy > 0; });
   tickExpiry();
   const chat = $('panel-chat');
@@ -137,9 +143,36 @@ const ROLE_KIND = { user: 'user', assistant: 'agent', event: 'event' };
 // The live consent panel holds the instruction; the thread keeps only what was prepared.
 const PROPOSAL_ASK = /\s*Potwierdź (albo anuluj przyciskiem|ją w panelu|wysyłkę w panelu)[^]*$/;
 const PROPOSAL_LABEL = 'Przygotowano operację';
+/** The row of saved conversations. The accessible name is the number; the title (the user's own redacted words) is the description. */
+function showConversations(list) {
+  conversations = list;
+  const active = conversation ?? list[0]?.id;
+  $('conversation-list').replaceChildren(...list.map((c) => {
+    const item = el('button', { type: 'button', className: 'btn ghost small needs-idle conversation', textContent: c.title, title: `${c.title} · ${dateText(c.updated_at, stamps)}` });
+    item.setAttribute('aria-label', `Rozmowa ${c.id}`);
+    item.setAttribute('aria-description', c.title);
+    if (c.id === active) item.setAttribute('aria-current', 'true');
+    item.addEventListener('click', () => run(async (live) => {
+      conversation = c.id;
+      await loadThread(live);
+      $('message').focus();
+    }));
+    return item;
+  }));
+  sync();
+}
+$('new-conversation').addEventListener('click', () => {
+  conversation = Math.max(0, ...conversations.map((c) => c.id)) + 1;
+  $('messages').replaceChildren();
+  lastDay = '';
+  showConversations(conversations);
+  $('message').focus();
+});
+
 async function loadThread(live) {
-  const thread = await api.history();
+  const [thread, list] = await Promise.all([api.history(conversation), api.conversations()]);
   if (!live()) return;
+  showConversations(list);
   lastDay = '';
   $('messages').replaceChildren();
   for (const m of thread) {
@@ -243,10 +276,12 @@ function invoiceRow(x) {
   return row;
 }
 
+/** PL61 1090 1014 …: groups of four, for reading. */
+const account = (text) => text.replace(/\B(?=(\d{4})+$)/g, ' ');
 const paymentRow = (x) => el('li', { className: 'row invoice', dataset: { testid: 'payment-row', ledgerId: x.id } },
   el('div', { className: 'row-main' },
     el('strong', { textContent: `${x.vendor_name} · ${x.invoice_number}` }),
-    el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${x.payee_account} · ref. ${x.bank_reference}` })),
+    el('span', { className: 'sub', textContent: `${dateText(x.created_at, stamps)} · rachunek ${account(x.payee_account)} · ref. ${x.bank_reference}` })),
   el('span', { className: 'amount', textContent: money.format(x.amount) }));
 
 const vaultRow = (x) => el('li', { className: 'row split', dataset: { testid: 'vault-item', class: x.class } },
@@ -335,7 +370,7 @@ function send(text) {
     step = 'Wysyłam wiadomość na serwer…';
     const slow = setTimeout(() => live() && setStep('Nadal czekam na odpowiedź serwera. Odpowiedź modelu może potrwać do minuty.'), 8000);
     try {
-      const request = api.chat(text);
+      const request = api.chat(text, conversation);
       setStep('Wiadomość wysłana. Czekam na odpowiedź serwera…');
       result = await request;
     } catch (error) {
@@ -358,7 +393,10 @@ function send(text) {
     pending = result.pending_action ?? null;
     step = 'Odświeżam dane…';
     await refresh(live);
-    if (live() && pending) $('pending-title').focus();
+    const list = await api.conversations();
+    if (!live()) return;
+    showConversations(list);
+    if (pending) $('pending-title').focus();
   });
 }
 
@@ -400,6 +438,9 @@ function clearDesk() {
   user = null;
   $('messages').replaceChildren();
   lastDay = '';
+  conversation = null;
+  conversations = [];
+  $('conversation-list').replaceChildren();
   $('clear-confirm').hidden = true;
   $('composer').reset();
   listIds.forEach((key) => $(key).replaceChildren());
@@ -632,6 +673,8 @@ $('clear-yes').addEventListener('click', () => run(async (live) => {
   if (!live()) return;
   $('messages').replaceChildren();
   lastDay = '';
+  conversation = null;
+  showConversations([]);
   askClear(false);
   $('message').focus();
 }));

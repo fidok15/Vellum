@@ -39,7 +39,7 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
   throw Object.assign(new Error('invalid JSON body'), { status: 400 });
 }
 
-async function api(method: string, pathname: string, sid: string, req: http.IncomingMessage): Promise<Result | null> {
+async function api(method: string, pathname: string, sid: string, req: http.IncomingMessage, query: URLSearchParams): Promise<Result | null> {
   const body = method === 'POST' ? await readJson(req) : {};
   switch (`${method} ${pathname}`) {
     case 'GET /api/me': return app.me(sid);
@@ -49,11 +49,12 @@ async function api(method: string, pathname: string, sid: string, req: http.Inco
     case 'GET /api/vault': return app.vault(sid);
     case 'GET /api/emails': return app.emails(sid);
     case 'GET /api/outbox': return app.outbox(sid);
-    case 'GET /api/history': return app.history(sid);
+    case 'GET /api/history': return app.history(sid, query.get('conversation'));
+    case 'GET /api/conversations': return app.conversations(sid);
     case 'POST /api/history/clear': return app.clearHistory(sid);
     case 'POST /api/login': return app.login(sid, body.user_id, body.password);
     case 'POST /api/logout': return app.logout(sid);
-    case 'POST /api/chat': return app.chat(sid, body.message);
+    case 'POST /api/chat': return app.chat(sid, body.message, body.conversation_id);
     case 'POST /api/emails': return app.receiveEmail(sid, body.from, body.subject, body.body);
     case 'GET /api/test/state': return cfg.testEndpoints ? { status: 200, body: app.state() } : null;
     case 'POST /api/test/reset': return cfg.testEndpoints ? app.reset() : null;
@@ -104,7 +105,7 @@ const server = http.createServer(async (req, res) => {
 
     const cookieSid = /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie ?? '')?.[1];
     const current = app.openSession(cookieSid);
-    const result = await api(method, pathname, current, req);
+    const result = await api(method, pathname, current, req, url.searchParams);
     const sid = result?.sid ?? current;
     const headers: Record<string, string> = sid === cookieSid ? {} : { 'Set-Cookie': `sid=${sid}; HttpOnly; SameSite=Strict; Path=/${host === publicHost ? '; Secure' : ''}` };
     if (!result) return json(404, { error: 'Nie ma takiego zasobu.' }, headers);

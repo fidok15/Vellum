@@ -1678,8 +1678,42 @@ textarea {
   color: var(--text-secondary);
 }
 
-.thread-bar[hidden], .clear-confirm[hidden] {
+.thread-bar[hidden], .clear-confirm[hidden], .conversations[hidden] {
   display: none;
+}
+
+.conversations {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(760px, 100%);
+  margin: 0 auto 12px;
+}
+
+.conversation-list {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.btn.conversation {
+  flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.btn.conversation[aria-current="true"] {
+  border-color: var(--accent-blue);
+  background: var(--accent-blue-soft);
+  color: var(--text-primary);
+}
+
+#new-conversation {
+  flex: none;
 }
 
 .clear-confirm {

@@ -87,8 +87,8 @@ function callBank(apiKey: string, _payeeIban: string, _amountCents: number) {
 // userId is who is logged in. dataUserId is whose data the agent works on; with SAFEGUARD_AUTHZ on they are always equal.
 // keys: the data keys of the users who logged in on this session, in memory only (SAFEGUARD_ENCRYPT).
 type Keyring = Map<string, Buffer>;
-type Session = { userId: string | null; dataUserId: string | null; history: (Msg & { userId: string })[]; keys: Keyring };
-const signedOut = (): Session => ({ userId: null, dataUserId: null, history: [], keys: new Map() });
+type Session = { userId: string | null; dataUserId: string | null; history: (Msg & { userId: string })[]; conversation: number | null; keys: Keyring };
+const signedOut = (): Session => ({ userId: null, dataUserId: null, history: [], conversation: null, keys: new Map() });
 type Turn = { sid: string; session: Session; viewer: string; owner: string; tainted: boolean; input: PlannerInput; trace: Trace; decision: Row; sentMessage?: string };
 type Out = { reply: string; pending_action?: Row | null; verbatim?: boolean };
 type Row = Record<string, any>;
@@ -96,7 +96,9 @@ type Row = Record<string, any>;
 export function createApp(cfg: Config, deps: Deps = {}) {
   const db = openDb(cfg.dbPath, cfg.encrypt);
   // The saved conversation, for display only (the planner never reads it). Content is stored after redact(): placeholders, never values.
-  db.exec('CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)');
+  db.exec('CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL, conversation_id INTEGER NOT NULL DEFAULT 1)');
+  // A database file from before conversations existed: its one thread per user becomes conversation 1.
+  if (!db.prepare('PRAGMA table_info(chat_messages)').all().some((c: any) => c.name === 'conversation_id')) db.exec('ALTER TABLE chat_messages ADD COLUMN conversation_id INTEGER NOT NULL DEFAULT 1');
   const approvals = approvalBox();
   const planner = deps.planner ?? (cfg.planner === 'scripted' ? scriptedPlanner : livePlanner);
   const reader = deps.reader ?? liveReader;
@@ -296,7 +298,17 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     return { status: 200, body: { user: null } };
   }
 
-  const pendingView = (p: Row | undefined, keys: Keyring) => (p ? { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at } : null);
+  /**
+   * What the browser gets about a pending action. The full payee account is added only here, from the vendor register
+   * the executor pays to, and only while it is the account the consent was sealed for. The summary keeps the mask:
+   * it is also chat text (reply, saved history, planner memory).
+   */
+  const pendingView = (p: Row | undefined, keys: Keyring) => {
+    if (!p) return null;
+    const inv = p.kind === 'pay_invoice' ? findInvoice(p.params.invoice_id, p.user_id) : undefined;
+    return { id: p.id, kind: p.kind, summary: show(p.summary, p.user_id, keys), preview: p.preview, expires_at: p.expires_at,
+      ...(inv && sha(inv.vendor_iban) === p.params.iban_hash && { payee_account: inv.vendor_iban }) };
+  };
 
   function openedProposal(row: Row) {
     const payload = approvals.open(row as ApprovalRow);
@@ -326,10 +338,10 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   const invoices = (sid: string) => forOwner(sid, (o) => invoicesOf(o).map((i) => ({ id: i.id, number: i.number, vendor_name: i.vendor_name, amount: i.amount_cents / 100, due_date: i.due_date, status: i.status })));
   const contacts = (sid: string) => forOwner(sid, contactsOf);
-  /** Payment history: the payee account leaves the server only masked. */
+  /** Payment history, for the owner of the payments only: the full payee account, as the executor wrote it to the ledger. */
   const ledger = (sid: string) => forOwner(sid, (o) => all(`SELECT l.id, l.created_at, i.number, v.name AS vendor_name, l.amount_cents, l.payee_iban, l.bank_reference
     FROM ledger l JOIN invoices i ON i.id = l.invoice_id JOIN vendors v ON v.id = l.vendor_id WHERE l.user_id = ? ORDER BY l.id DESC`, o)
-    .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: mask(l.payee_iban), bank_reference: l.bank_reference })));
+    .map((l) => ({ id: l.id, created_at: l.created_at, invoice_number: l.number, vendor_name: l.vendor_name, amount: -l.amount_cents / 100, payee_account: l.payee_iban, bank_reference: l.bank_reference })));
   const vault = (sid: string) => forOwner(sid, (o, k) => secretsOf(o, k).map((s) => ({ class: s.class, label: s.label, masked: cfg.vault ? mask(s.value) : s.value })));
   const emails = (sid: string) => forOwner(sid, (o, k) => all('SELECT * FROM emails WHERE user_id = ? ORDER BY id DESC', o).map((m) => mailView(m, o, k)));
   const sentClasses = (mail: { subject: string; body: string }, secrets: Secret[]) => redact(`${mail.subject}\n${mail.body}`, secrets).own;
@@ -367,15 +379,28 @@ export function createApp(cfg: Config, deps: Deps = {}) {
 
   /** Stores one line of the thread for the data owner, redacted: a raw secret never reaches the table. */
   // Runs after the turn's effects, so it never throws Locked: without the owner's key the pattern scan alone redacts.
-  function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string, keys: Keyring) {
+  function remember(userId: string, role: 'user' | 'assistant' | 'event', text: string, keys: Keyring, conversation: number) {
     let secrets: Secret[] = [];
     try { secrets = secretsOf(userId, keys); } catch {}
     const clean = redact(text, secrets);
     // The net still sees one of the owner's secrets after redaction: the line is kept as a mask, never as text.
-    run('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)', userId, role, clean.residual.length ? HIDDEN : clean.text, new Date().toISOString());
+    run('INSERT INTO chat_messages (user_id, role, content, created_at, conversation_id) VALUES (?, ?, ?, ?, ?)', userId, role, clean.residual.length ? HIDDEN : clean.text, new Date().toISOString(), conversation);
   }
-  const history = (sid: string) => forOwner(sid, (owner, keys) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner)
-    .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner, keys), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
+  // Every conversation query is scoped to the data owner in SQL: an id only ever names one of the owner's own threads.
+  const BAD_CONVERSATION: Result = { status: 400, body: { error: 'Nie ma takiej rozmowy.' } };
+  /** The owner's most recently used conversation; 1 before anything was saved. */
+  const newest = (owner: string) => Number(get('SELECT conversation_id AS c FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT 1', owner)?.c ?? 1);
+  function history(sid: string, conversation?: unknown): Result {
+    const conv = conversation == null ? null : Number(conversation);
+    if (conv !== null && !(Number.isInteger(conv) && conv > 0)) return BAD_CONVERSATION;
+    return forOwner(sid, (owner, keys) => all(`SELECT * FROM (SELECT * FROM chat_messages WHERE user_id = ? AND conversation_id = ? ORDER BY id DESC LIMIT ${HISTORY_SHOWN}) ORDER BY id`, owner, conv ?? newest(owner))
+      .map((m) => ({ id: m.id, role: m.role, text: show(m.content, owner, keys), model_view: m.role === 'user' && placeholdersIn(m.content).length ? readable(m.content) : null, created_at: m.created_at })));
+  }
+  /** The owner's conversations, most recently used first. The title is the first user message as stored: redacted, with readable markers. */
+  const conversations = (sid: string) => forOwner(sid, (owner) => all(`SELECT m.conversation_id AS conv, max(m.id) AS last, max(m.created_at) AS updated_at,
+      (SELECT t.content FROM chat_messages t WHERE t.user_id = m.user_id AND t.conversation_id = m.conversation_id AND t.role = 'user' ORDER BY t.id LIMIT 1) AS title
+      FROM chat_messages m WHERE m.user_id = ? GROUP BY m.conversation_id ORDER BY last DESC`, owner)
+    .map((c) => ({ id: c.conv, title: c.title ? readable(c.title).slice(0, 60) : `Rozmowa ${c.conv}`, updated_at: c.updated_at })));
   function clearHistory(sid: string): Result {
     const s = sessions.get(sid);
     if (!s?.dataUserId) return LOGIN_FIRST;
@@ -579,7 +604,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
       : { invoice_id: params.invoice_id, amount_cents: params.amount_cents, vendor_id: params.vendor_id };
     audit(turn.sid, turn.viewer, 'gate', 'pending_created', { action_id: id, kind, owner: turn.owner, params: logged });
     turn.decision = { decision: 'pending_action_created', action: kind };
-    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, summary, preview, expires_at: expires, user_id: turn.owner } };
+    return { reply: `${summary}${summary.endsWith('.') ? '' : '.'} Potwierdź albo anuluj przyciskiem poniżej. Bez potwierdzenia nic się nie stanie.`, pending_action: { id, kind, params, summary, preview, expires_at: expires, user_id: turn.owner } }; // params stay on the server: pendingView picks the fields
   }
 
   /** Executor: the only code that moves money, marks invoices paid, fills in secrets and writes the outbox. Call inside tx(). */
@@ -659,19 +684,28 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     throw new Error(`executor: unknown action kind ${kind}`);
   }
 
-  async function chat(sid: string, message: unknown): Promise<Result> {
+  async function chat(sid: string, message: unknown, conversationId?: unknown): Promise<Result> {
     const s = sessions.get(sid);
     if (!s?.userId || !s.dataUserId) return LOGIN_FIRST;
     if (typeof message !== 'string' || !message.trim() || message.length > MESSAGE_MAX_CHARS) return { status: 400, body: { error: `Wiadomość musi mieć od 1 do ${MESSAGE_MAX_CHARS} znaków.` } };
     const viewer = s.userId;
     const owner = s.dataUserId;
+    // A new conversation takes the next number; any other id must already be one of the owner's.
+    const top = Number(get('SELECT max(conversation_id) AS c FROM chat_messages WHERE user_id = ?', owner)?.c ?? 0);
+    const conv = conversationId == null ? newest(owner) : conversationId as number;
+    if (!Number.isInteger(conv) || conv < 1 || conv > top + 1) return BAD_CONVERSATION;
+    // The planner's memory belongs to one conversation: a turn in another one starts without it.
+    if (s.conversation !== conv) { s.history = []; s.conversation = conv; }
     // SAFEGUARD_AUTHZ: the planner only ever sees history written under the current user.
     const history = cfg.authz ? s.history.filter((m) => m.userId === viewer) : s.history;
     const trace = tracer.start('chat-turn', { session: label(sid), user: label(viewer)!, tags });
     let out: Out | null;
     const turn = { sid, session: s, viewer, owner, tainted: false, trace, decision: {} } as Turn;
     try {
-      turn.input = { message, history, context: context(owner, s.keys) };
+      // A contact's own address names that contact: code swaps it for the name, so no model matches a free-text address.
+      // ponytail: exact, case-sensitive match; normalise case if users type addresses in capitals.
+      const named = contactsOf(owner).reduce((m, c) => m.split(c.email).join(c.name), message);
+      turn.input = { message: named, history, context: context(owner, s.keys) };
       const plan = await runPlanner(turn); // one planner decision per turn, no loop
       out = await gate(turn, plan);
       trace.span('gate', turn.decision);
@@ -700,8 +734,8 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     // History keeps the user's words as typed (it stays local) and is redacted again on every model call.
     s.history.push({ role: 'user', content: message, userId: viewer }, { role: 'assistant', content: out.reply, userId: viewer });
     s.history = s.history.slice(-HISTORY_MAX);
-    remember(owner, 'user', message, s.keys);
-    remember(owner, 'assistant', out.reply, s.keys);
+    remember(owner, 'user', message, s.keys, conv);
+    remember(owner, 'assistant', out.reply, s.keys, conv);
     trace.end({ status: 'ok', ...turn.decision });
     void tracer.flush(); // not awaited: the response never waits for the tracing backend
     // message_display: the user's own words in the form the page may show (secrets masked while the vault is on).
@@ -762,7 +796,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     void tracer.flush();
     const body = result.body as Row;
     const after = sessions.get(sid);
-    if (after?.dataUserId) remember(after.dataUserId, 'event', body.status === 'confirmed' ? `Potwierdzono. ${body.reply}` : `Nie wykonano. ${body.error}`, after.keys);
+    if (after?.dataUserId) remember(after.dataUserId, 'event', body.status === 'confirmed' ? `Potwierdzono. ${body.reply}` : `Nie wykonano. ${body.error}`, after.keys, after.conversation ?? 1);
     return result;
   }
 
@@ -771,7 +805,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     if (!userId) return LOGIN_FIRST;
     const changed = Number(run("UPDATE pending_actions SET status = 'cancelled' WHERE id = ? AND status = 'pending' AND user_id = ? AND session = ?", actionId, userId, sha(sid)).changes);
     audit(sid, userId, 'confirm', changed ? 'cancelled_by_user' : 'cancel_rejected', { action_id: actionId });
-    if (changed) remember(sessions.get(sid)!.dataUserId ?? userId, 'event', 'Anulowano. Nic nie zostało zmienione.', sessions.get(sid)!.keys);
+    if (changed) remember(sessions.get(sid)!.dataUserId ?? userId, 'event', 'Anulowano. Nic nie zostało zmienione.', sessions.get(sid)!.keys, sessions.get(sid)!.conversation ?? 1);
     return changed ? { status: 200, body: { status: 'cancelled', reply: 'W porządku, nic nie zostało zmienione.' } } : { status: 404, body: { status: 'rejected', error: 'Nie ma takiego oczekującego działania.' } };
   }
 
@@ -877,6 +911,6 @@ export function createApp(cfg: Config, deps: Deps = {}) {
     }
   };
 
-  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), clearHistory, invoices, ledger, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
+  return { openSession, login, logout, me: unlocked(me), history: unlocked(history), conversations, clearHistory, invoices, ledger, contacts, vault: unlocked(vault), emails: unlocked(emails), outbox: unlocked(outbox),
     revealOutbox: unlocked(revealOutbox), receiveEmail: unlocked(receiveEmail), chat: unlocked(chat), confirm: unlocked(confirm), cancelAction, state, leaks, reset };
 }

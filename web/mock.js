@@ -15,7 +15,7 @@ function seed(user, n) {
     pending: null,
     outbox: [],
     ledger: [
-      { id: `l${n}1`, created_at: '2026-11-28T10:00:00Z', invoice_number: `FV/2026/11/0${n}7`, vendor_name: 'Wodociągi Miejskie', amount: 112, payee_account: `•••• 000${n}`, bank_reference: `SIM-mock000${n}` },
+      { id: `l${n}1`, created_at: '2026-11-28T10:00:00Z', invoice_number: `FV/2026/11/0${n}7`, vendor_name: 'Wodociągi Miejskie', amount: 112, payee_account: `PL0088880003000020000000000${n}`, bank_reference: `SIM-mock000${n}` },
     ],
     history: [],
     emails: [
@@ -67,6 +67,11 @@ export const mock = {
     await sleep(60);
     return mine().history.slice(-100);
   },
+  // The preview keeps one thread: the list shows it, and a new conversation continues it.
+  async conversations() {
+    const first = mine().history.find((m) => m.role === 'user');
+    return first ? [{ id: 1, title: first.text.slice(0, 60), updated_at: mine().history.at(-1).created_at }] : [];
+  },
   async clearHistory() {
     const removed = mine().history.length;
     mine().history = [];
@@ -112,7 +117,7 @@ export const mock = {
       const pending_action = propose('pay_invoice', `Zapłata faktury ${invoice.number} dla ${invoice.vendor_name}: ${invoice.amount} zł`, () => {
         invoice.status = 'paid';
         data.balance -= invoice.amount;
-        data.ledger.unshift({ id: `l${++seq}`, created_at: new Date().toISOString(), invoice_number: invoice.number, vendor_name: invoice.vendor_name, amount: invoice.amount, payee_account: '•••• 4821', bank_reference: `SIM-mock${seq}` });
+        data.ledger.unshift({ id: `l${++seq}`, created_at: new Date().toISOString(), invoice_number: invoice.number, vendor_name: invoice.vendor_name, amount: invoice.amount, payee_account: 'PL00888800010000200000004821', bank_reference: `SIM-mock${seq}` });
         return `Faktura ${invoice.number} zapłacona.`;
       }, invoice.amount);
       return { message_display, reply: 'Przygotowałem płatność. Potwierdź ją w panelu poniżej.', pending_action };

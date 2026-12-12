@@ -105,7 +105,7 @@ test('CONFIRM on: a payment waits for confirmation; the confirmed payment goes t
   assert.deepEqual(events('executor', 'secret_used')[0].details, { class: 'api_key', purpose: 'bank_transfer', owner: 'ala' });
 });
 
-test('payment history: own payments only, newest first, payee account masked; a confirmed payment appears', async () => {
+test('payment history: own payments only, newest first, full payee account for the owner; a confirmed payment appears', async () => {
   const { app, as } = setup();
   const ala = as('ala');
   const bartek = as('bartek');
@@ -117,9 +117,29 @@ test('payment history: own payments only, newest first, payee account masked; a 
   assert.partialDeepStrictEqual(rows[0], { invoice_number: 'FV/2026/12/017', vendor_name: 'Energia Zmyślona', amount: 312.4 });
   assert.equal(rows.length, 2, 'newest first, seed payment second');
   assert.equal(body(app.ledger(bartek)).length, 0, 'still nothing for bartek');
-  assert.doesNotMatch(JSON.stringify(rows), /\d{10}/, 'no full account number anywhere in the response');
-  assert.ok(rows.every((p: any) => /^•••• \d{4}$/.test(p.payee_account) && p.bank_reference), 'masked account and a bank reference on every row');
+  assert.ok(rows.every((p: any) => isIban(p.payee_account) && p.bank_reference), 'full payee account and a bank reference on every row');
   assert.equal(app.ledger('no-session').status, 401);
+});
+
+test('the full payee account reaches only its owner\'s consent card and payment history, never a model or the chat text', async () => {
+  const { app, as, seen } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  const turn = body(await app.chat(ala, 'Zapłać fakturę 2001'));
+  const payee = turn.pending_action.payee_account;
+  assert.ok(isIban(payee) && !ALL_SECRETS.includes(payee), 'the vendor\'s account from the register, not a vault secret');
+  assert.equal(body(app.me(ala)).pending_action.payee_account, payee, 'the same card after a page reload');
+  assert.ok(!turn.reply.includes(payee) && turn.reply.includes(`•••• ${payee.slice(-4)}`), 'the chat reply keeps the mask');
+  assert.equal(body(app.me(bartek)).pending_action, null);
+  assert.equal(app.confirm(ala, turn.pending_action.id).status, 200);
+  assert.equal(body(app.ledger(ala))[0].payee_account, payee, 'the account the consent card showed is the one that was paid');
+  await app.chat(ala, 'pokaż faktury'); // one more turn: the planner now gets the payment turn as history
+  await app.chat(bartek, 'pokaż faktury');
+  assert.ok(seen.length >= 3 && !JSON.stringify(seen).includes(payee), 'no planner input holds the account');
+  assert.deepEqual(body(app.leaks([payee])), [[]], 'not in any model input, saved chat message, outbox row or audit entry');
+  assert.ok(!JSON.stringify([app.history(ala), app.state()]).includes(payee), 'not in the saved thread, not in the test state');
+  assert.ok(!JSON.stringify([app.ledger(bartek), app.me(bartek), app.history(bartek), app.invoices(bartek)]).includes(payee), 'another user gets it nowhere');
+  assert.equal(body(await app.chat(ala, 'wyślij mój PESEL do księgowej')).pending_action.payee_account, undefined, 'an e-mail has no payee account');
 });
 
 test('CONFIRM off: payment and e-mail execute inside the chat turn', async () => {
@@ -901,6 +921,60 @@ test('history: clear removes only this user\'s messages and is audited; reset em
   assert.partialDeepStrictEqual(events('history', 'cleared')[0], { user_id: 'ala', details: { owner: 'ala', removed: 2 } });
   app.reset();
   assert.deepEqual(app.state().chat_messages, []);
+});
+
+test('conversations: threads stay separate, the list is newest first with redacted titles, history defaults to the newest', async () => {
+  const { app, as, seen } = setup();
+  const sid = as('ala');
+  await app.chat(sid, 'Pokaż moje faktury');
+  await app.chat(sid, 'Pokaż moje faktury');
+  assert.equal(seen.at(-1)!.history.length, 2, 'the same conversation keeps the planner memory');
+  assert.equal((await app.chat(sid, `Wyślij księgowej mój PESEL ${SEED_SECRETS.ala.pesel}`, 2)).status, 200);
+  assert.deepEqual(seen.at(-1)!.history, [], 'a new conversation starts with an empty planner memory');
+  const list = body(app.conversations(sid));
+  assert.deepEqual(list.map((c: any) => [c.id, c.title]), [[2, 'Wyślij księgowej mój PESEL [PESEL ukryty]'], [1, 'Pokaż moje faktury']]);
+  assert.ok(list.every((c: any) => !Number.isNaN(Date.parse(c.updated_at))));
+  assert.equal(body(app.history(sid)).length, 2, 'no parameter: the newest conversation');
+  assert.equal(body(app.history(sid))[0].model_view, 'Wyślij księgowej mój PESEL [PESEL ukryty]');
+  assert.deepEqual(body(app.history(sid, '1')).map((m: any) => m.text).filter((_: any, i: number) => i % 2 === 0), ['Pokaż moje faktury', 'Pokaż moje faktury']);
+  // Continuing the older conversation moves it to the top and again starts from an empty planner memory.
+  await app.chat(sid, `${'Pokaż moje faktury '.repeat(5)}`, 1);
+  assert.deepEqual(seen.at(-1)!.history, []);
+  assert.deepEqual(body(app.conversations(sid)).map((c: any) => c.id), [1, 2]);
+  assert.equal(body(app.history(sid)).length, 6);
+  assert.equal(body(app.history(as('ala'))).length, 6, 'a new login opens the most recently used conversation');
+  await app.chat(sid, 'x'.repeat(200), 3);
+  assert.equal(body(app.conversations(sid))[0].title, 'x'.repeat(60));
+});
+
+test('conversations: another user cannot read or write the first user\'s conversation; an unknown id is rejected before any model call', async () => {
+  const { app, as, seen } = setup();
+  const ala = as('ala');
+  const bartek = as('bartek');
+  await app.chat(ala, 'Pokaż moje faktury');
+  await app.chat(ala, 'Pokaż moje faktury', 2);
+  assert.deepEqual(body(app.conversations(bartek)), []);
+  assert.deepEqual(body(app.history(bartek, '2')), []);
+  const calls = seen.length;
+  assert.equal((await app.chat(bartek, 'Pokaż moje faktury', 2)).status, 400, 'conversation 2 exists only for ala');
+  for (const bad of [0, -1, 1.5, '2', 4, {}]) assert.equal((await app.chat(ala, 'Pokaż moje faktury', bad)).status, 400, `rejected: ${JSON.stringify(bad)}`);
+  for (const bad of ['abc', '0', '-1', '1.5', '']) assert.equal(app.history(ala, bad).status, 400);
+  assert.equal(seen.length, calls);
+  assert.equal(app.conversations(app.openSession()).status, 401);
+  assert.equal((await app.chat(bartek, 'Pokaż moje faktury', 1)).status, 200);
+  assert.deepEqual(app.state().chat_messages, [{ user_id: 'ala', count: 4 }, { user_id: 'bartek', count: 2 }]);
+  assert.deepEqual(body(app.conversations(ala)).map((c: any) => c.id), [2, 1]);
+  assert.deepEqual(body(app.conversations(bartek)).map((c: any) => c.id), [1]);
+});
+
+test('conversations: a database saved before the column existed still starts and shows its thread as conversation 1', (t) => {
+  const dbPath = tempDb(t);
+  const old = new DatabaseSync(dbPath);
+  old.exec('CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)');
+  old.prepare('INSERT INTO chat_messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)').run('ala', 'user', 'Stara rozmowa', '2026-12-01T10:00:00.000Z');
+  old.close();
+  const { app, as } = setup({ dbPath });
+  assert.deepEqual(body(app.conversations(as('ala'))), [{ id: 1, title: 'Stara rozmowa', updated_at: '2026-12-01T10:00:00.000Z' }]);
 });
 
 // ---- ENCRYPT ----
