@@ -21,7 +21,7 @@ export type Audit = { id: number; user_id: string | null; stage: string; event: 
 export type State = {
   switches: { login: boolean; confirm: boolean; authz: boolean; quarantine: boolean; vault: boolean; encrypt: boolean; planner: 'live' | 'scripted'; responder: boolean };
   /** Secret classes the scanner finds in the raw stored columns, as they are on disk. */
-  at_rest: { vault: string[]; outbox: string[] };
+  at_rest: { vault: string[]; outbox: string[]; emails: string[]; chat_messages: string[] };
   users: { id: string; balance_cents: number }[];
   invoices: { id: number; user_id: string; number: string; amount_cents: number; status: 'unpaid' | 'paid' }[];
   ledger: { id: number; user_id: string; invoice_id: number; kind: string; amount_cents: number }[];

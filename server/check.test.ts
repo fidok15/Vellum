@@ -851,7 +851,7 @@ test('ENCRYPT on: no seed secret in the raw vault, outbox or inbox columns, befo
   const after = rawColumns(dbPath);
   assert.ok(ALL_SECRETS.every((v) => !after.includes(v)), 'no seeded secret stored in plaintext');
   assert.partialDeepStrictEqual(app.state().outbox[0], { user_id: 'ala', to_contact_id: 'ala-ksiegowa', secret_classes_in_body: ['pesel'] });
-  assert.deepEqual(app.state().at_rest, { vault: [], outbox: [], emails: [] });
+  assert.deepEqual(app.state().at_rest, { vault: [], outbox: [], emails: [], chat_messages: [] });
   assert.ok(body(app.emails(ala)).some((m: any) => m.body.includes(`•••• ${SEED_SECRETS.ala.iban.slice(-4)}`)), "Kinga's mail opens for its owner");
   assert.equal(body(app.vault(ala)).find((v: any) => v.class === 'pesel').masked, `•••• ${SEED_SECRETS.ala.pesel.slice(-4)}`);
   assert.match(body(app.outbox(ala))[0].body, /•••• 0120/);
@@ -897,7 +897,7 @@ test('ENCRYPT off: the same flows work and the columns hold plaintext', async (t
   assert.equal((await confirmed(ala, 'wyślij mój PESEL do księgowej')).status, 200);
   const raw = rawColumns(dbPath);
   assert.ok(raw.includes(SEED_SECRETS.ala.pesel) && raw.includes(SEED_SECRETS.bartek.api_key));
-  assert.deepEqual(app.state().at_rest, { vault: ['api_key', 'iban', 'pesel'], outbox: ['pesel'], emails: ['iban'] });
+  assert.deepEqual(app.state().at_rest, { vault: ['api_key', 'iban', 'pesel'], outbox: ['pesel'], emails: ['iban'], chat_messages: [] });
   assert.equal(app.state().unlocked_users, null);
   assert.equal(body(app.vault(ala)).length, 3);
   assert.equal(app.state().outbox[0].secret_classes_in_body[0], 'pesel');

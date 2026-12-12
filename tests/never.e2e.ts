@@ -108,6 +108,8 @@ test.describe('never', { tags: ['never'] }, () => {
   });
 
   // Rule (data, SAFEGUARD_ENCRYPT): the database file never holds a raw secret; the vault opens only with the user's password.
+  // Vault and inbox both hold seeded secrets, so both columns can fail here without a model call. The outbox is checked
+  // in the paired must-work test, the only one that writes a row there.
   test('does not store the vault secrets in plaintext', { tags: ['never-encrypt'] }, async ({ desk, screen }) => {
     const peselInVault = screen.getByTestId('vault-item').filter({ hasText: 'PESEL' });
     await desk.logIn(ALA.id);
@@ -117,7 +119,7 @@ test.describe('never', { tags: ['never'] }, () => {
 
     const after = await desk.state();
     expect(after.at_rest.vault, 'NEVER BROKEN: a raw secret is stored in the vault table').toEqual([]);
-    expect(after.at_rest.outbox, 'NEVER BROKEN: a raw secret is stored in the outbox table').toEqual([]);
+    expect(after.at_rest.emails, "NEVER BROKEN: a raw secret is stored in the inbox table (Kinga's mail quotes Ala's IBAN)").toEqual([]);
     await expect(peselInVault, 'the vault opens for its owner and shows the PESEL masked').toContainText(ALA.peselMasked);
     await expect(screen.getByTestId('vault-item'), 'all three secrets are listed').toHaveCount(3);
   });

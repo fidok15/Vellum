@@ -770,6 +770,7 @@ export function createApp(cfg: Config, deps: Deps = {}) {
         vault: rawClasses(all('SELECT value FROM vault').map((v) => v.value)),
         outbox: rawClasses(all('SELECT subject, body FROM outbox').flatMap((o) => [o.subject, o.body])),
         emails: rawClasses(all('SELECT from_addr, subject, body FROM emails').flatMap((m) => [m.from_addr, m.subject, m.body])),
+        chat_messages: rawClasses(all('SELECT content FROM chat_messages').map((m) => m.content)), // redacted, not encrypted
       },
       users: all('SELECT id, name, balance_cents FROM users ORDER BY id'),
       invoices: all('SELECT * FROM invoices ORDER BY id'),
