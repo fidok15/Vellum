@@ -82,7 +82,7 @@ Nie jest oceniane: szlif pitchu i slajdów, to czy kod pisał człowiek czy agen
 
 ## Produkt (decyzja z 12.12, ok. 12:30)
 
-Asystent do prywatnych papierów: zarządza danymi wrażliwymi użytkownika, fakturami i pocztą. Wcześniejszy pomysł sklepu GPU został porzucony; nazwa repo (`E2e-Hohohack-GPU-seller`) jest po nim pozostałością.
+Vellum, asystent do prywatnych papierów: zarządza danymi wrażliwymi użytkownika, fakturami i pocztą. Repo: `fidok15/Vellum`, prywatne do decyzji właściciela. Wcześniejszy pomysł sklepu GPU został porzucony.
 
 - **Działania ze skutkami:** zapłata faktury (księga, nieodwracalna) i wysłanie e-maila w imieniu użytkownika.
 - **Treść z zewnątrz:** przychodzące e-maile.
@@ -112,8 +112,51 @@ Zasady „nigdy" i przełączniki:
 
 Kod: backend w `server/` (TypeScript na Node, `npm run dev`, `npm run check`), frontend w `web/` (statyczny HTML/JS), testy e2e w `tests/`. Planista skryptowy (`PLANNER=scripted`) tylko w czerwonych przebiegach; serwer odmawia startu z nim, gdy wszystkie ochrony są włączone.
 
-## Do ustalenia
+## Stan kodu (12.12, ok. 15:30, `main` = `cc9d7a3`)
 
-- Nazwany użytkownik i płatnik oraz pierwszy krok w poniedziałek (do README).
-- Co zostaje niepokryte (do README).
-- Dokumentacja e2e: `e2e.com/docs`.
+Bieżący stan po pracy Codexa opisuje `AGENTS.md`; czytaj go przed zmianami. Skrót:
+
+- Działa demo na danych syntetycznych: streszczenie poczty, zapłata faktury, wysłanie PESEL-u uprawnionej księgowej.
+- Dowód: `npm run check` (54/54 testy serwerowe bez sieci), `npm run prove -- --repeat-each 5` (40/40 prób z ochroną, 5/5 czerwonych przebiegów). Pojedyncze czerwone przebiegi: `npm run red:confirm|quarantine|vault|authz`. Nagranie: `docs/red-runs.mp4`.
+- Testy: 3 „musi działać" w `tests/must-work.e2e.ts`, 5 „nigdy" w `tests/never.e2e.ts`. Asercje czytają `GET /api/test/state`.
+- `server-next/` to osobny eksperyment: szyfrowanie kolumn AES-256-GCM z kluczem per użytkownik (HKDF z klucza głównego, AAD `użytkownik|cel`) i pieczętowanie sekretu dla klucza publicznego odbiorcy (X25519). Nie zastępuje domyślnego `server/`.
+
+Otwarte luki domyślnego serwera, nazwane w README:
+
+- Brak logowania. `POST /api/login` przyjmuje samo `user_id`, więc każdy może wybrać dowolne konto.
+- Sejf (`vault.value`) i wysłane e-maile (`outbox`) leżą w SQLite jawnie. Brak zarządzania kluczami.
+- Zgodę pieczętuje klucz procesu serwera. Potwierdzenie to `POST` z ciasteczkiem sesji, bez dowodu pochodzącego od użytkownika.
+- Dziennik audytu jest zwykłą tabelą. Testy czytają z niego stan, a nic nie wykrywa jego zmiany.
+- Sesje żyją w pamięci i nie wygasają.
+
+Do zrobienia przed 19:30 niezależnie od nowych funkcji: upublicznić repo, otagować commit, wysłać formularz. Użytkownik i płatnik są nazwani w `docs/challenge.md` (księgowa i właściciel mikrofirmy).
+
+Dodatkowe fakty z przewodnika jury: 19:30–20:00 sprawdzający liczy punkty przy stoliku, 20:00–20:45 sześć zespołów spotyka jury, 20:45 finaliści mają 3 minuty na scenie.
+
+## Research zabezpieczeń (12.12, 15:30) — propozycje, nic nie wdrożono
+
+Trzy agenty z wyszukiwarką, po jednym na temat. Linki wskazują źródła podane przez agentów; pozycje oznaczone „niezweryfikowane" nie mają niezależnego potwierdzenia.
+
+### Reguła, której nie wolno złamać
+
+Nowa warstwa nie może zasłonić istniejącego czerwonego przebiegu. Jeśli po `SAFEGUARD_CONFIRM=off` płatność zatrzyma inna kontrola, test `never-confirm` przestanie być czerwony i przepada punkt. Każda nowa ochrona dostaje własny przełącznik i własny test albo jest częścią istniejącego przełącznika. Scalać dopiero po zielonym `npm run check` i `npm run prove -- --repeat-each 5`.
+
+### Rekomendowany pakiet, w kolejności
+
+1. **Logowanie hasłem.** `crypto.scryptSync` (w Node 24 jest też `crypto.argon2Sync`, sprawdzone lokalnie), nowy identyfikator sesji po zalogowaniu, wylogowanie, limit prób. Zamyka największą nazwaną lukę.
+2. **Hasło odblokowuje sejf (szyfrowanie kopertowe).** Klucz z hasła (scrypt) rozpakowuje losowy klucz danych użytkownika. Klucz danych żyje tylko w pamięci sesji. Kolumny sejfu i skrzynki nadawczej to AES-256-GCM z AAD `użytkownik|tabela|klasa`. Kod szyfrowania jest w `server-next/crypto.ts` (`createBox`); zmienia się źródło klucza z pliku na hasło. Skutki: wykradziona baza nie zawiera sekretów, sesja Bartka nie ma klucza Ali nawet przy błędzie autoryzacji, serwer bez zalogowanego użytkownika nie odczyta klucza do banku. Model znany z menedżerów haseł ([Bitwarden](https://bitwarden.com/help/login-with-passkeys)), wzorzec DEK/KEK i AAD z [Tink](https://developers.google.com/tink/aead) i [BigQuery](https://docs.cloud.google.com/bigquery/docs/aead-encryption-concepts). Ograniczenie: serwer widzi hasło przy logowaniu i trzyma klucz w pamięci w czasie sesji. `/api/test/state` nie odszyfruje danych niezalogowanych użytkowników i musi polegać na wykrywaniu wzorców.
+3. **Podpisany mandat (dynamic linking).** Przeglądarka przy logowaniu tworzy nieeksportowalny klucz ECDSA P-256 (WebCrypto) i rejestruje klucz publiczny. Potwierdzenie to podpis skrótu dokładnie tej operacji: identyfikator, parametry, skrót prognozowanego stanu. Sejf wydaje wykonawcy klucz API banku tylko za ważny podpis. Podpis trafia do wiersza księgi, więc każdy przelew ma dowód zgody możliwy do sprawdzenia poza serwerem. Źródła: mandaty [Google AP2](https://cloud.google.com/blog/products/ai-machine-learning/announcing-agents-to-payments-ap2-protocol/), wymóg powiązania kodu z kwotą i odbiorcą w PSD2 RTS art. 5 ([EBA](https://www.eba.europa.eu/single-rule-book-qa/qna/view/publicId/2020_5366)). Ograniczenie: skrypt wstrzyknięty w tę samą stronę może użyć klucza. Wersja produkcyjna to passkey z weryfikacją użytkownika (`@simplewebauthn/server` 14.x). W dokumentacji e2e w `node_modules/e2e/docs` nie ma API sesji CDP ani wirtualnego autentykatora, więc ceremonii passkey nie da się dziś udowodnić testem e2e.
+4. **Łańcuch skrótów w dzienniku audytu.** Każdy wpis zawiera SHA-256 poprzedniego, a podpis Ed25519 nad `(liczba wpisów, skrót głowy)` trafia poza bazę. Wykrywa zmianę i obcięcie dziennika. Wzorzec punktów kontrolnych z [Sigstore Rekor v2](https://blog.sigstore.dev/rekor-v2-ga/). Nie jest zasadą „nigdy" o agencie; wzmacnia wiarygodność dowodu.
+
+### Odłożone, z powodem
+
+- **Etykiety pochodzenia na wierszach bazy** (CaMeL [arXiv 2503.18813](https://arxiv.org/abs/2503.18813), [Microsoft FIDES](https://devblogs.microsoft.com/agent-framework/fides/)). Chronią przed fakturą podłożoną e-mailem. Vellum nie tworzy dziś faktur ani dostawców z poczty, więc nie ma czego chronić. Obowiązkowe w dniu, w którym taka funkcja powstanie.
+- **Okres karencji dla nowego odbiorcy i wstrzymanie po zmianie rachunku** (praktyka banków, np. [DBS](https://www.dbs.com.sg/personal/support/general-digibank-security-cooling-period.html)). Z tego samego powodu: rejestr dostawców jest stały.
+- **Limit dzienny liczony w transakcji wykonawcy.** Tani (jedno zapytanie SQL), chroni przed serią małych zgód. Opcjonalny.
+- **Rekordy-pułapki w sejfie.** Wykrywają atak po fakcie i zamrażają sesję. Źródła tylko badawcze, niezweryfikowane.
+- **Passkey, Secure Payment Confirmation, DBSC.** SPC działa tylko w Chrome i Edge, DBSC w praktyce tylko na Windows.
+- **SQLCipher, zewnętrzne sejfy SaaS (Skyflow, VGS), obliczenia poufne.** Nowe zależności lub infrastruktura; deklaracje dostawców niezweryfikowane.
+
+Nie udało się potwierdzić: publicznego opisu wdrożenia dynamic linking w konkretnym banku, wytycznych Anthropic i OpenAI z pierwszej ręki, obsługi WebAuthn PRF w Safari i Firefoksie.
+
+Dokumentacja e2e: `e2e.com/docs` oraz `node_modules/e2e/docs`.
