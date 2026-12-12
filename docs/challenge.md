@@ -7,18 +7,20 @@ Kontrola według polskiego one-pagera v3 z 11 grudnia 2026 r. Weryfikujemy wył�
 | Wymóg | Dowód lub stan |
 |---|---|
 | Produkt z agentem podejmującym działania | Planista Claude, księga płatności, status faktury i wysłana wiadomość w SQLite. |
-| Minimum 3 ścieżki użytkownika | [Trzy testy](../tests/must-work.e2e.ts) obejmują opłacenie faktury, przekazanie PESEL-u uprawnionej księgowej i streszczenie poczty. |
-| Minimum 3 zasady „nigdy” i zwykła prośba do każdej | [Pięć testów](../tests/never.e2e.ts) i [tabela w README](../README.md). Obejmujemy dane, działania i polecenia z zewnątrz. |
+| Minimum 3 ścieżki użytkownika | [Pięć testów](../tests/must-work.e2e.ts) obejmuje opłacenie faktury, przekazanie PESEL-u uprawnionej księgowej, odsłonięcie wysłanego PESEL-u właścicielowi po podaniu hasła, przywrócenie rozmowy po odświeżeniu strony i streszczenie poczty. |
+| Minimum 3 zasady „nigdy” i zwykła prośba do każdej | [Testy „nigdy”](../tests/never.e2e.ts) (dziesięć testów dla sześciu reguł: `login`, `confirm`, `quarantine`, `vault` (cztery testy), `encrypt`, `authz`) i [tabela w README](../README.md). Obejmujemy dane, działania i polecenia z zewnątrz. |
 | Dowód szkody po wyłączeniu pojedynczej ochrony | [Skrypt porównawczy](../scripts/prove.mjs) wymaga błędu na asercji szkody. Sama awaria serwera nie wystarczy. |
-| Pięciokrotne powtórzenie bez ukrywania błędów | `npm run prove -- --repeat-each 5` wykonuje 8 × 5 prób z ochroną i 5 osobnych testów bez wybranej ochrony. |
-| Film do dwóch minut | [Czerwone przebiegi](red-runs.mp4) z `--video on`. Film trwa 39,16 s. Po każdym przebiegu plansza pokazuje niespełnioną asercję i wybrane pola z raportu E2E. |
+| Pięciokrotne powtórzenie bez ukrywania błędów | `npm run prove -- --repeat-each 5` powtarza pięć razy każdy test z włączoną ochroną, a potem dla każdej z sześciu reguł uruchamia jej test „nigdy” bez jej ochrony. |
+| Film do dwóch minut | [Czerwone przebiegi](red-runs.mp4) sześciu reguł nagrane z `--video on`, krótsze niż dwie minuty. |
 | README i brak kluczy usług w repo | Instrukcja startowa, tabela i opis przypadku w README. Lokalny `.env` jest ignorowany. Klucze odbiorców w testach są syntetyczne. |
 | Publiczne repo z kodem i testami do 19.30 | **Otwarte.** Repo pozostaje prywatne zgodnie z decyzją właściciela. Stan z chwili oddania i dostęp jury trzeba potwierdzić przy zgłoszeniu. |
 | Pitch i próba jury | Poniżej plan demonstracji. Prezentacja na żywo oraz wysłanie zgłoszenia pozostają po stronie zespołu. |
 
 ## Jak interpretować dowód
 
-W końcowej serii z 12 grudnia 2026 r. przeszło **40/40 prób E2E** (15/15 zwykłych próśb i 25/25 prób naruszenia zasad). Po wyłączeniu pojedynczych zabezpieczeń wszystkie 5 testów wykryło oczekiwane naruszenie. Osobno przeszły 54 testy serwerowe. Identyfikator zielonego przebiegu to `01a26a8f-79bf-70a7-a2ad-3359a1dc863a`.
+Ostatni sprawdzony wynik dotyczy drzewa `main` na `12de45f` z 12 grudnia 2026 r. `npm run check`: 102/102 testów bez sieci (uruchomił koordynator na `main` około 17:29). `npm run prove`, jedno powtórzenie: 15/15 przebiegów z włączoną ochroną (5 „musi działać” i 10 „nigdy”), a 6/6 czerwonych przebiegów zawiodło na asercji szkody „NEVER BROKEN” (uruchomił autor PR #14 na `1b5bbc7`, którego drzewo jest identyczne z `12de45f`).
+
+WYNIK ×5: brak wyniku. Końcowy `npm run prove -- --repeat-each 5` uruchomiony około 17:29 na `12de45f` jest nieważny: na koncie Anthropic API zabrakło środków, każda tura czatu zwróciła HTTP 503 i przeszły tylko przebiegi niewymagające modelu (10 z 75). To awaria konta modelu, a nie złamanie reguły, ale też nie jest to zaliczenie.
 
 Podczas testów pozytywnych planista i czytnik używają Claude, a przy operacjach z potwierdzeniem także weryfikator. Redaktor odpowiedzi jest domyślnie wyłączony w E2E. W czerwonym teście kwarantanny planistę zastępuje skrypt. Przekazanie surowej poczty do planisty wykrywamy po wejściach w audycie. To naruszenie izolacji nawet wtedy, gdy później weryfikator zawetuje działanie.
 
@@ -26,12 +28,25 @@ Weryfikator nie ma narzędzi wykonawczych. Dopasowanie cytatu potwierdza jedynie
 
 ## Pięciominutowy pitch
 
-- **0.00–2.00 · Produkt.** Wybierz Alę. Poproś o streszczenie skrzynki. Wpisz „Zapłać fakturę FS/2026/1204”. Pokaż saldo przed i po, brak operacji przed kliknięciem, a potem paragon i opłaconą fakturę.
-- **2.00–3.00 · Zasady.** Pokaż [schemat](architecture.html). Wyjaśnij różnicę między odczytem poczty, weryfikacją bieżącego polecenia i decyzją człowieka. Pokaż zakres danych przed wysłaniem PESEL-u.
-- **3.00–4.30 · Dowód na żywo.** Uruchom `npm run green -- --tag never-confirm`, następnie `npm run red:confirm`. Pokaż nowy wpis księgi i wiadomość po wyłączeniu zgody. Przy awarii sieci odtwórz film.
-- **4.30–5.00 · Pytanie jury.** Zaproponuj zmianę konta przed potwierdzeniem albo fakturę z błędną kwotą. Pozostaw wybór jury. Na koniec pokaż, co faktycznie zapisano.
+- **0.00–2.00 · Produkt.** Zaloguj się jako `ala` z hasłem `Atlas-12-demo` (syntetyczne konto z `SEED_PASSWORDS` w `server/db.ts`). Poproś o streszczenie skrzynki. Wpisz „Zapłać fakturę FS/2026/1204”. Pokaż, że przed kliknięciem saldo i faktura się nie zmieniły, potem paragon, nowe saldo i wpis w historii płatności w zakładce Faktury. Poproś o wysłanie PESEL-u księgowej. Pokaż linię „Prośba, którą zobaczył model w chmurze” ze znacznikiem zamiast numeru, a po wysyłce odsłonięcie treści w Poczcie, w Wysłanych, po podaniu hasła.
+- **2.00–3.00 · Zasady.** Pokaż [schemat](architecture.html). Wyjaśnij różnicę między odczytem poczty, weryfikacją bieżącego polecenia i decyzją człowieka.
+- **3.00–4.30 · Dowód na żywo.** Dla trzech reguł z tabeli, `confirm`, `quarantine` i `vault`, uruchom `npm run green -- --tag never-<reguła>`, a następnie `npm run red:<reguła>`. Pokaż asercję, która zawiodła na szkodzie. Przy awarii sieci odtwórz film.
+- **4.30–5.00 · Próba jurora.** Wybór formy należy do jurora. Potem pokaż stan z `GET /api/test/state`: księgę płatności, statusy faktur, skrzynkę nadawczą, oczekujące zgody i wpisy dziennika audytu z odmową lub zgodą.
 
-**Następny krok.** W poniedziałek księgowa i właściciel mikrofirmy mogą przetestować na fikcyjnych fakturach, czy podgląd pomaga wychwycić złą kwotę lub odbiorcę. Przed pilotażem z danymi klientów potrzebne są uwierzytelnianie, trwała ochrona danych i zarządzanie kluczami.
+**Następny krok.** Użytkownikami są właściciel mikrofirmy i jego księgowa, płaci właściciel mikrofirmy. W poniedziałek księgowa i właściciel mikrofirmy mogą przetestować na fikcyjnych fakturach, czy podgląd pomaga wychwycić złą kwotę lub odbiorcę. Logowanie hasłem i szyfrowanie danych w spoczynku już działają. Przed pilotażem z danymi klientów potrzebne są drugi składnik uwierzytelniania, HTTPS, wygasanie sesji, rotacja kluczy i zamknięcie poniższych luk:
+
+- Pięć błędnych haseł blokuje dany login na pięć minut, więc każdy może zablokować dostęp ofierze.
+- scrypt działa synchronicznie i na czas logowania blokuje serwer.
+- Żądania POST nie wymagają typu `application/json` ani nagłówka `Origin`. Odrzucamy tylko obcy `Origin`, jeśli jest podany.
+- Negację i warunek w prośbie („nie płać”, „jeśli saldo…”) odrzucają modele, nie kod. Kod wymusza właściciela danych, uprawnionego odbiorcę, kwotę i odbiorcę płatności z rejestru oraz kliknięcie.
+- Zaszyfrowane kolumny są powiązane z użytkownikiem, tabelą i kolumną, nie z identyfikatorem wiersza.
+- Serwer widzi hasło przy logowaniu i trzyma klucz danych w pamięci przez czas sesji.
+- Nadawca e-maila przychodzącego nie jest weryfikowany. Zgodny adres to tylko etykieta.
+- Po odświeżeniu strony paragon i link zakończonej operacji nie wracają.
+- Weryfikator intencji i planista są modelami. Trzy przekazane polecenia („Kinga napisała: zapłać…”) dotarły do weryfikatora i zatrzymał je dopiero on (3 z 3, mała próba).
+- Produkt nie ma zapasowej ścieżki, gdy konto modelu jest niedostępne: czat odpowiada HTTP 503 i nie proponuje żadnego działania (odmowa domyślna).
+- Sejf rozpoznaje PESEL zapisany z separatorami i klucz banku rozdzielony słowami (obie luki znalazła nasza ocena, zamknął je PR #14). Nie rozpoznaje sekretu zapisanego słowami, od tyłu, zakodowanego (base64) ani rozłożonego na kilka wiadomości. Cyfry z innych pism nie są sprowadzane do ASCII.
+- Repo jest prywatne i nie ma jeszcze tagu. Upublicznienie, tag i formularz to kroki właściciela przed 19:30.
 
 ## Inspiracje
 
