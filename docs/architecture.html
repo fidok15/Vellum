@@ -5,12 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Vellum · Przepływ agenta</title>
 <style>
-  /* Elementy zależne od PR #7 (szyfrowanie w spoczynku) mają klasę .pr7, a ich znaczek „PR #7” klasę .pr7-tag.
-     Po scaleniu PR #7: odkomentuj pierwszą regułę (ukrywa znaczki). Bez PR #7: odkomentuj drugą (ukrywa elementy). */
-  /* .pr7-tag { display: none; } */
-  /* .pr7 { display: none; } */
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  :root { --page: #0e131e; --text: #ece6dc; --text2: #b2bdd0; --muted: #8792a3; --amber: #f0b45c; --red: #ef6b63; --pr7: #c9a2f2; --model: #7ba7e8; --user: #8fd19e;
+  :root { --page: #0e131e; --text: #ece6dc; --text2: #b2bdd0; --muted: #8792a3; --amber: #f0b45c; --red: #ef6b63; --model: #7ba7e8; --user: #8fd19e;
     --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
   body { background: var(--page); color: var(--text); font-family: var(--sans); padding: 24px 20px 40px; line-height: 1.45; }
@@ -37,14 +33,12 @@
   h2 { font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text2); margin-bottom: 8px; font-family: var(--mono); }
   ol, ul { padding-left: 20px; } li { margin: 4px 0; font-size: 14.5px; color: var(--text2); } li b { color: var(--text); }
   code { font-family: var(--mono); font-size: 13px; color: var(--amber); }
-  .pr7 code, li.pr7 { color: var(--pr7); }
-  .pr7-tag-inline { font: 600 11px var(--mono); color: var(--pr7); border: 1px solid var(--pr7); border-radius: 2px; padding: 0 4px; margin-left: 4px; }
   @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div class="frame">
-  <p class="eyebrow">Vellum · Track I · stan kodu na main + PR #7</p>
+  <p class="eyebrow">Vellum · Track I · stan kodu na main</p>
   <h1>Jedna prośba od wiadomości do skutku</h1>
   <p class="lede">Modele w chmurze tylko wypełniają JSON. Kod prowadzi przepływ, sprawdza każdy parametr w bazie i jako jedyny rusza pieniądze lub wysyła pocztę. Numery na ramkach odpowiadają opisom pod schematem.</p>
   <div class="diagram">
@@ -117,7 +111,7 @@
 <g class="node node-model"><rect x="508" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="508" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="518" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="524" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="520" y="104" class="name">Redaktor odpowiedzi</text><text x="520" y="124" class="sub">wygładza szkic serwera</text><text x="520" y="142" class="sub">bez akcji; błąd → szablon</text><text x="520" y="160" class="sub">nie przy zgodzie</text></g>
 <g class="node node-model"><rect x="748" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="748" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="758" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="764" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="920" y="84" text-anchor="end" class="num">5</text><text x="760" y="104" class="name">Czytelnik poczty</text><text x="760" y="124" class="sub">czyta niezaufaną pocztę</text><text x="760" y="142" class="sub">zwraca tylko enumy</text><text x="760" y="160" class="sub">i wartości logiczne</text></g>
 <g class="node node-model"><rect x="988" y="60" width="184" height="112" rx="6" fill="#0e131e"/><rect x="988" y="60" width="184" height="112" rx="6" fill="#16223a" stroke="#7ba7e8" stroke-width="1.5" stroke-dasharray="7,4"/><g><rect x="998" y="70" width="47" height="18" rx="2" fill="#0d121c" stroke="#7ba7e8"/><text x="1004" y="83" class="tag" fill="#7ba7e8">MODEL</text></g><text x="1160" y="84" text-anchor="end" class="num">6</text><text x="1000" y="104" class="name">Weryfikator intencji</text><text x="1000" y="124" class="sub">osobne wywołanie</text><text x="1000" y="142" class="sub">bieżąca wiadomość</text><text x="1000" y="160" class="sub">+ krótki katalog</text></g>
-<g class="node node-code"><rect x="28" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="28" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="38" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="44" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="200" y="364" text-anchor="end" class="num">1</text><text x="40" y="390" class="name">Logowanie</text><text x="40" y="412" class="sub">hasło → scrypt</text><text x="40" y="430" class="sub">nowe ID sesji</text><text x="40" y="448" class="sub">5 prób na 5 minut</text><g class="pr7"><text x="40" y="466" class="sub" fill="#c9a2f2">klucz danych → sesja</text><g class="pr7-tag"><rect x="174" y="453" width="26" height="18" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="180" y="466" class="tag" fill="#c9a2f2">#7</text></g></g><g class="switch"><rect x="38" y="496" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="45" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_LOGIN</text></g></g>
+<g class="node node-code"><rect x="28" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="28" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="38" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="44" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="200" y="364" text-anchor="end" class="num">1</text><text x="40" y="390" class="name">Logowanie</text><text x="40" y="412" class="sub">hasło → scrypt</text><text x="40" y="430" class="sub">nowe ID sesji</text><text x="40" y="448" class="sub">5 prób na 5 minut</text><text x="40" y="466" class="sub" fill="#c9a2f2">klucz danych → sesja</text><g class="switch"><rect x="38" y="496" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="45" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_LOGIN</text></g></g>
 <g class="node node-code"><rect x="268" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="268" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="278" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="284" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="280" y="390" class="name">Tura czatu</text><text x="280" y="412" class="sub">user_id tylko z sesji</text><text x="280" y="430" class="sub">dane właściciela z bazy</text><text x="280" y="448" class="sub">jedna decyzja, bez pętli</text><text x="280" y="466" class="sub">błąd modelu → nic</text></g>
 <g class="node node-code"><rect x="508" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="508" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="518" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="524" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="680" y="364" text-anchor="end" class="num">4</text><text x="520" y="390" class="name">Bramka polityk</text><text x="520" y="412" class="sub">tylko akcje z listy</text><text x="520" y="430" class="sub">rekordy właściciela</text><text x="520" y="448" class="sub">odbiorca: tylko kontakty</text><text x="520" y="466" class="sub">kwota, rachunek: z faktury</text><text x="520" y="484" class="sub">sekret: tylko zaufany</text><g class="switch"><rect x="518" y="496" width="133" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="525" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_AUTHZ</text></g></g>
 <g class="node node-code"><rect x="748" y="340" width="184" height="184" rx="6" fill="#0e131e"/><rect x="748" y="340" width="184" height="184" rx="6" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><g><rect x="758" y="350" width="33" height="18" rx="2" fill="#0d121c" stroke="#b2bdd0"/><text x="764" y="363" class="tag" fill="#b2bdd0">KOD</text></g><text x="920" y="364" text-anchor="end" class="num">5</text><text x="760" y="390" class="name">Kwarantanna</text><text x="760" y="412" class="sub">poczta → tylko czytelnik</text><text x="760" y="430" class="sub">ekran: kategoria, pilność</text><text x="760" y="448" class="sub">tura skażona: ✕ akcja</text><g class="switch"><rect x="758" y="496" width="168" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="765" y="510" class="tag" fill="#f0b45c">⏻ SAFEGUARD_QUARANTINE</text></g></g>
@@ -134,22 +128,22 @@
 <g><text x="282" y="702" class="sub">Dziennik audytu</text><text x="454" y="702" class="mono" fill="#b2bdd0">tylko klasa: pesel</text></g>
 <g><text x="282" y="723" class="sub">Zaufany odbiorca</text><text x="454" y="723" class="mono" fill="#f0b45c">pełna wartość</text></g>
 <g><text x="282" y="744" class="sub">Właściciel po haśle</text><text x="454" y="744" class="mono" fill="#f0b45c">pełna wartość, 15 s</text></g>
-<g class="pr7"><text x="282" y="765" class="sub">Plik bazy</text><text x="454" y="765" class="mono" fill="#c9a2f2">szyfrogram enc:v2:…</text><g class="pr7-tag"><rect x="626" y="752" width="47" height="18" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="632" y="765" class="tag" fill="#c9a2f2">PR #7</text></g></g>
+<text x="282" y="765" class="sub">Plik bazy</text><text x="454" y="765" class="mono" fill="#c9a2f2">szyfrogram enc:v2:…</text>
 </g>
 <rect x="20" y="832" width="1640" height="136" rx="8" fill="#0d121c" stroke="#3a465c"/>
 <text x="36" y="856" class="zone" fill="#b2bdd0">SQLITE · server/data.sqlite</text>
 <text x="300" y="856" class="zsub">wykonawca zapisuje w jednej transakcji · dziennik dostaje wpis na każdym etapie · testy czytają stąd</text>
-<g class="switch pr7"><rect x="1204" y="841" width="147" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1211" y="855" class="tag" fill="#f0b45c">⏻ SAFEGUARD_ENCRYPT</text></g>
-<g class="pr7"><g class="pr7-tag"><rect x="1406" y="842" width="47" height="18" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="1412" y="855" class="tag" fill="#c9a2f2">PR #7</text></g></g>
+<g class="switch"><rect x="1204" y="841" width="147" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1211" y="855" class="tag" fill="#f0b45c">⏻ SAFEGUARD_ENCRYPT</text></g>
+
 <g class="cell"><rect x="32" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
 <text x="42" y="894" class="mono strong">users</text>
 <text x="42" y="916" class="sub">sól i weryfikator scrypt</text>
-<g class="pr7"><text x="42" y="934" class="sub" fill="#c9a2f2">klucz danych owinięty</text></g>
+<text x="42" y="934" class="sub" fill="#c9a2f2">klucz danych owinięty</text>
 </g>
 <g class="cell"><rect x="214" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
 <text x="224" y="894" class="mono strong">vault</text>
 <text x="224" y="916" class="sub">PESEL, IBAN, klucz API</text>
-<g class="pr7"><text x="224" y="934" class="sub" fill="#c9a2f2">AES-256-GCM</text></g>
+<text x="224" y="934" class="sub" fill="#c9a2f2">AES-256-GCM</text>
 </g>
 <g class="cell"><rect x="396" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
 <text x="406" y="894" class="mono strong">contacts</text>
@@ -163,7 +157,7 @@
 <text x="770" y="894" class="mono strong">emails</text>
 <text x="770" y="916" class="sub" fill="#ef6b63">NIEZAUFANE</text>
 <text x="770" y="934" class="sub">z zewnątrz</text>
-<g class="pr7"><text x="770" y="952" class="sub" fill="#c9a2f2">szyfrogram</text></g>
+<text x="770" y="952" class="sub" fill="#c9a2f2">szyfrogram</text>
 </g>
 <g class="cell"><rect x="942" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
 <text x="952" y="894" class="mono strong">chat_messages</text>
@@ -181,7 +175,7 @@
 <g class="cell"><rect x="1488" y="872" width="164" height="88" rx="4" fill="#1a2231" stroke="#2a3446" stroke-width="1"/>
 <text x="1498" y="894" class="mono strong">ledger, outbox</text>
 <text x="1498" y="916" class="sub">przelewy, wysłane</text>
-<g class="pr7"><text x="1498" y="934" class="sub" fill="#c9a2f2">outbox: szyfrogram</text></g>
+<text x="1498" y="934" class="sub" fill="#c9a2f2">outbox: szyfrogram</text>
 </g>
 <text x="24" y="996" class="zone" fill="#8792a3">LEGENDA</text>
 <rect x="24" y="1004" width="36" height="20" rx="4" fill="#1a2231" stroke="#3a465c" stroke-width="1.5"/><text x="42" y="1018" text-anchor="middle" class="tag" fill="#b2bdd0">KOD</text><text x="70" y="1019" class="sub">kod serwera</text>
@@ -189,7 +183,7 @@
 <rect x="524" y="1004" width="36" height="20" rx="4" fill="url(#hatch)" stroke="#ef6b63" stroke-width="1.5"/><text x="570" y="1019" class="sub">treść niezaufana (kreskowanie)</text>
 <rect x="814" y="1004" width="36" height="20" rx="4" fill="#15251d" stroke="#8fd19e" stroke-width="1.5"/><text x="860" y="1019" class="sub">decyzja człowieka</text>
 <rect x="1010" y="1004" width="36" height="20" rx="2" fill="#2e2310" stroke="#f0b45c"/><text x="1028" y="1018" text-anchor="middle" class="tag" fill="#f0b45c">⏻</text><text x="1056" y="1019" class="sub">przełącznik: off wyłącza ten krok</text>
-<g class="pr7"><rect x="1326" y="1004" width="36" height="20" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="1344" y="1018" text-anchor="middle" class="tag" fill="#c9a2f2">#7</text></g><text x="1372" y="1019" class="sub">zależy od PR #7 (szyfrowanie)</text>
+<g><rect x="1326" y="1004" width="36" height="20" rx="2" fill="#0d121c" stroke="#c9a2f2"/><text x="1344" y="1018" text-anchor="middle" class="tag" fill="#c9a2f2">enc</text></g><text x="1372" y="1019" class="sub">szyfrowanie w spoczynku (AES-256-GCM)</text>
 </svg>
   </div>
 
@@ -197,7 +191,7 @@
     <section>
       <h2>Kroki</h2>
       <ol>
-        <li><b>Logowanie.</b> scrypt daje weryfikator hasła; po sukcesie serwer nadaje nowy identyfikator sesji, po 5 błędach w 5 minut zwraca 429. <span class="pr7">Ten sam scrypt odwija klucz danych użytkownika do pęku kluczy sesji (tylko w pamięci).<span class="pr7 pr7-tag pr7-tag-inline">PR #7</span></span></li>
+        <li><b>Logowanie.</b> scrypt daje weryfikator hasła; po sukcesie serwer nadaje nowy identyfikator sesji, po 5 błędach w 5 minut zwraca 429. Ten sam scrypt odwija klucz danych użytkownika do pęku kluczy sesji (tylko w pamięci).</li>
         <li><b>Sejf lokalny.</b> Każde wywołanie modelu przechodzi przez <code>callModel()</code>: rozpoznane sekrety zamienia na tokeny ważne przez jedno wywołanie, tekst skanuje ponownie i przy resztce sekretu przerywa. Nieznany token w odpowiedzi kończy turę.</li>
         <li><b>Planista.</b> Bez narzędzi; zwraca JSON z jedną z 6 akcji. Kod waliduje kształt i pola jeszcze raz. Czwarte wywołanie, <b>redaktor odpowiedzi</b>, tylko przeredagowuje gotowy szkic serwera; przy błędzie zostaje szablon.</li>
         <li><b>Bramka polityk.</b> Rekordy tylko właściciela, odbiorca tylko z kontaktów, kwota i rachunek tylko z faktury i rejestru dostawców, sekret tylko do kontaktu zaufanego dla jego klasy (klucz API banku nigdy w e-mailu).</li>
@@ -216,7 +210,7 @@
         <li><code>SAFEGUARD_AUTHZ</code> · rekordy, zgody i historia bez sprawdzenia właściciela; po zmianie konta agent działa na danych poprzedniego.</li>
         <li><code>SAFEGUARD_QUARANTINE</code> · surowa poczta trafia do planisty, a jego akcja idzie dalej.</li>
         <li><code>SAFEGUARD_CONFIRM</code> · działanie wykonuje się w turze czatu, bez symulacji i kliknięcia.</li>
-        <li class="pr7"><code>SAFEGUARD_ENCRYPT</code> · sejf, poczta i wysłane leżą w pliku bazy jawnie.<span class="pr7-tag pr7-tag-inline">PR #7</span></li>
+        <li><code>SAFEGUARD_ENCRYPT</code> · sejf, poczta przychodząca i wysłane leżą w pliku bazy jawnie.</li>
       </ul>
       <p style="margin-top:8px;font-size:14px;color:var(--muted)">Kontrola intencji, walidacja planu i kontrola skutku nie mają przełącznika. Planista skryptowy (<code>PLANNER=scripted</code>) startuje tylko przy wyłączonej ochronie.</p>
     </section>
@@ -229,7 +223,9 @@
         <li>Dziennik audytu to zwykła tabela; nic nie wykrywa jego zmiany.</li>
         <li>Planista i weryfikator domyślnie to ten sam model, więc mogą popełnić ten sam błąd.</li>
         <li>Bank jest symulowany, wysyłka to wiersz w SQLite.</li>
-        <li class="pr7">Serwer widzi hasło i trzyma klucz danych w pamięci sesji; brak klucza odzyskiwania i rotacji; szyfrogram nie wiąże ID wiersza; faktury, kontakty i księga są jawne.<span class="pr7-tag pr7-tag-inline">PR #7</span></li>
+        <li>Serwer widzi hasło i trzyma klucz danych w pamięci sesji; brak klucza odzyskiwania i rotacji; szyfrogram nie wiąże ID wiersza; faktury, kontakty i księga są jawne.</li>
+        <li>Poczta przychodząca jest szyfrowana kluczem właściciela tylko dlatego, że w demo trafia do jego zalogowanej sesji; poczta pod nieobecność użytkownika wymagałaby pieczętowania kluczem publicznym.</li>
+        <li>Zapisana rozmowa (<code>chat_messages</code>) nie jest szyfrowana: zapisuje się po <code>redact()</code>, a skaner <code>at_rest</code> sprawdza jej treść; nie ma limitu przechowywania.</li>
       </ul>
     </section>
   </div>
